@@ -244,7 +244,12 @@ test('とりまとめ課の軽微修正は1項目の採用値だけを更新し�
   const key = '取組状況!C5';
   const multi = state.items['取組状況!C16'];
   M.setFinal(state, multi.key, '5');
+  // 提出値と異なる下書きは、確定値・まとめ方の候補に使わない（再提出待ちになり、確定値は保留）
   M.setAnswer(state, multi.key, 'shimin', '100');
+  assert.equal(M.deptStatus(state, 'shimin'), 'modified');
+  assert.equal(M.submittedAnswerOf(state, multi.key, 'shimin').raw, '3');
+  assert.equal(M.outputPlan(state).writes.some((w) => w.cell === 'C16' && w.value === 100), false);
+  M.setAnswer(state, multi.key, 'shimin', '3');
   assert.equal(M.mergeSuggestion(state, multi).raw, '5');
   assert.equal(M.finalStatus(state, multi), 'ok');
   assert.equal(M.coordinatorEdit(state, key, 'shimin', '13', 2000).ok, true);
@@ -507,4 +512,39 @@ test('催促文は追加回答待ちの課と追加された項目を含む', ()
   assert.ok(rem.depts.some((d) => d.id === 'shimin'));
   assert.ok(!rem.depts.some((d) => d.id === 'zeimu'));
   assert.match(rem.text, /・市民課：追加回答待ち（入力済み 6 \/ 7）　追加された項目 1件：基本情報 D4/);
+});
+
+test('最後の差戻し・追加の対象を担当から外しても、未提出の修正が残る課は再提出待ちを維持する', () => {
+  for (const path of ['差戻し', '追加']) {
+    const { state } = opened();
+    applySampleSubmissions(state, answers, ['shimin', 'zeimu'], 1000);
+    const a = '取組状況!C5';
+    const b = path === '差戻し' ? '取組状況!C6' : '基本情報!D4';
+    if (path === '差戻し') M.returnItem(state, b, 'shimin', '確認してください');
+    else M.assign(state, [b], ['shimin']);
+    M.setAnswer(state, a, 'shimin', '11');
+    M.assign(state, [b], ['zeimu']);
+
+    assert.equal(M.deptStatus(state, 'shimin'), 'modified', path);
+    assert.deepEqual(M.additionalItems(state, 'shimin'), [], '追加項目として案内しない');
+    assert.deepEqual(M.unsentEdits(state, 'shimin').map((it) => it.key), [a]);
+    assert.equal(state.changes.at(-1).depts.find((d) => d.dept === 'shimin').resubmit, true);
+    // 途中出力は前回提出値。下書きは捨てず、提出値にも昇格させない
+    assert.equal(M.answerOf(state, a, 'shimin').raw, '11');
+    assert.equal(M.submittedAnswerOf(state, a, 'shimin').raw, '12');
+    assert.equal(writeOf(state, a).value, 12);
+    assert.match(M.outputPlan(state).cautions.find((c) => c.item.key === a).why, /再提出待ち（提出後の修正が未提出）：前回提出値を使用（編集中の値と異なります）/);
+    assert.equal(M.coordinatorEdit(state, a, 'shimin', '99').ok, false);
+    // 取消しなしで再提出でき、提出値が更新される
+    assert.equal(M.submit(state, 'shimin', 3000).ok, true);
+    assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
+    assert.equal(writeOf(state, a).value, 11);
+  }
+
+  // 担当が減っただけで、残る項目の下書きが提出値と同じなら提出済みのまま
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin', 'zeimu'], 1000);
+  M.returnItem(state, '取組状況!C6', 'shimin', '確認してください');
+  M.assign(state, ['取組状況!C6'], ['zeimu']);
+  assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
 });

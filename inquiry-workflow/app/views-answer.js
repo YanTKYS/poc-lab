@@ -146,6 +146,17 @@ function additionalHtml(st, dept, added) {
     <p class="hint">既存の回答を直した場合も、再提出するまでは下書きです（とりまとめ課の確認用Excelには前回の提出値が使われ、追加された項目は再提出まで書き込まれません）。</p></section>`;
 }
 
+/** 差戻し・追加の対象が担当から外れたあとも、提出後に直した未提出の項目が残っている（再提出待ち）。 */
+function modifiedHtml(st, dept, status) {
+  if (status !== 'modified') return '';
+  const edited = M.unsentEdits(st, dept);
+  return `<section class="alert warn" role="status" data-testid="modified">
+    <strong>提出後に修正した、まだ提出していない項目が ${edited.length}件 あります（前回提出 ${fmtTime(st.submitted[dept])}）。</strong>
+    修正を確定するには、再提出してください。提出を取り消す必要はありません。
+    <ul class="jump">${edited.map((it) => `<li><button type="button" class="link" data-act="focus" data-item="${esc(it.key)}">${esc(itemPlace(it))}</button></li>`).join('')}</ul>
+    <p class="hint">再提出するまでは下書きです（とりまとめ課の確認用Excelには前回の提出値が使われます）。</p></section>`;
+}
+
 function returnsHtml(st, dept, locked) {
   const recs = M.openReturns(st, dept);
   if (!recs.length) return '';
@@ -189,6 +200,7 @@ function deptHtml(dept) {
   ${status === 'returned' ? '<div class="alert warn" role="status">差戻しがあります。下の項目を確認して、再提出してください。</div>' : ''}
   ${needsResubmission ? '<div class="alert warn" role="status">前回提出時の回答を確認できません。画面の回答を確認して再提出してください。それまで確認用Excelには書き込まれません。</div>' : ''}
   ${additionalHtml(st, dept, added)}
+  ${modifiedHtml(st, dept, status)}
   <div class="toolbar">
     <label class="check"><input type="checkbox" id="only-missing"${S.ui.onlyMissing ? ' checked' : ''}> 未入力・誤りだけ表示</label>
     <button type="button" data-act="print">回答一覧を印刷（課内確認用）</button>
@@ -209,11 +221,12 @@ export function printAnswersHtml(dept) {
   const re = M.awaitingResubmission(st, dept);
   const note = re ? '（再提出前の内容）' : status === 'submitted' ? '' : '（未提出の内容）';
   const added = new Set(M.additionalItems(st, dept).map((it) => it.key));
+  const edited = new Set(M.unsentEdits(st, dept).map((it) => it.key));
   const last = st.submitted[dept] ? `<br>前回提出 ${esc(new Date(st.submitted[dept]).toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'short' }))}${re ? '（この一覧は再提出前の内容です）' : ''}` : '';
   return `<h1>${esc(st.inquiry.title)}　${esc(M.deptName(dept))} 回答一覧（課内確認用）</h1>
-    <p>作成日時 ${esc(createdAt)}<br>提出状態 ${esc(M.statusLabel(st, dept))}${note}${last}${added.size ? `<br>提出後に追加された項目 ${added.size}件（「追加」と表示）` : ''}</p>
+    <p>作成日時 ${esc(createdAt)}<br>提出状態 ${esc(M.statusLabel(st, dept))}${note}${last}${added.size ? `<br>提出後に追加された項目 ${added.size}件（「追加」と表示）` : ''}${edited.size ? `<br>提出後に修正した未提出の項目 ${edited.size}件（「未提出の修正」と表示。前回提出値とは異なります）` : ''}</p>
     <table><thead><tr><th>位置</th><th>項目</th><th>回答</th></tr></thead><tbody>
-    ${M.itemsOf(st, dept).map((it) => `<tr><td>${esc(it.sheet)} ${esc(it.cell)}</td><td>${esc(it.label)}${added.has(it.key) ? '（追加）' : ''}</td><td>${esc(answerText(st, it, dept))}</td></tr>`).join('')}</tbody></table>`;
+    ${M.itemsOf(st, dept).map((it) => `<tr><td>${esc(it.sheet)} ${esc(it.cell)}</td><td>${esc(it.label)}${added.has(it.key) ? '（追加）' : ''}${edited.has(it.key) ? '（未提出の修正）' : ''}</td><td>${esc(answerText(st, it, dept))}</td></tr>`).join('')}</tbody></table>`;
 }
 
 /** 提出前の確認（ダイアログの中身）。 */

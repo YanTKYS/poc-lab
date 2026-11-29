@@ -209,7 +209,8 @@ function progressHtml() {
     const stt = M.deptStatus(st, d.id);
     const added = M.additionalItems(st, d.id);
     const waiting = M.needsResubmission(st, d.id) ? '前回提出値を確認できないため再提出が必要'
-      : open || added.length ? `再提出待ち（単独担当項目は前回提出値を使用${added.length ? `。提出後に追加された ${added.length}項目：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : ''}）` : '';
+      : open || added.length ? `再提出待ち（単独担当項目は前回提出値を使用${added.length ? `。提出後に追加された ${added.length}項目：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : ''}）`
+        : stt === 'modified' ? `再提出待ち（提出後に修正した未提出の項目 ${M.unsentEdits(st, d.id).length}件。前回提出値を使用）` : '';
     return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
       <td class="num">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
       <td>${fmtTime(st.submitted[d.id])}</td>
@@ -294,7 +295,7 @@ function reviewHtml() {
     const added = M.additionalItems(st, d).some((x) => x.key === it.key);
     if (M.needsResubmission(st, d)) notes.push('前回提出値を確認できないため再提出が必要');
     else if (added) notes.push(`提出後に追加された項目（${M.statusLabel(st, d)}。再提出まで書き出しません）`);
-    else if (M.awaitingResubmission(st, d)) notes.push(`再提出待ち（${M.statusLabel(st, d)}）`);
+    else if (M.awaitingResubmission(st, d)) notes.push(`再提出待ち（${M.resubmitReason(st, d)}）`);
     if (open) notes.push(`差戻し中（未解消）：${open.reason}`);
     else if (last?.dropped) notes.push('以前の差戻しは担当対象外になったため回答不要として解消');
     else if (last) notes.push(last.before === last.after ? `差戻しに返答あり：${last.reply}` : `差戻し後に修正あり（${last.before || '空欄'} → ${last.after || '空欄'}）`);

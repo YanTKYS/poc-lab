@@ -12,7 +12,7 @@ export const DEPTS = [
 ];
 export const deptName = (id) => DEPTS.find((d) => d.id === id)?.name ?? id;
 export const TYPE_LABEL = { text: '文章', number: '数値', percent: '％', date: '日付', choice: '選択' };
-export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', additional: '追加回答待ち', returned: '差戻し', resubmit: '再提出が必要' };
+export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', additional: '追加回答待ち', modified: '再提出待ち', returned: '差戻し', resubmit: '再提出が必要' };
 
 export const keyOf = (sheet, cell) => `${sheet}!${cell}`;
 
@@ -94,7 +94,7 @@ export function trackChanges(state, action, fn, now = Date.now()) {
       added: refs(added, state.items), removed: refs(removed, beforeItems),
       required: refs(required, state.items), optional: refs(optional, state.items),
       before: beforeStatus[id], after: statusLabel(state, id),
-      resubmit: additionalItems(state, id).length > 0,
+      resubmit: awaitingResubmission(state, id),
     });
   }
   if (!depts.length) return null;
@@ -294,10 +294,24 @@ export function additionalItems(state, dept) {
   });
 }
 
+/**
+ * 提出済みの課で、いまの担当項目のうち、編集中の値が提出値と異なるもの（未提出の修正）。
+ * 差戻し・追加回答で入力を再開して直したあと、差戻しや追加の対象が担当から外れても、修正を黙って捨てたり
+ * 提出値に昇格させたりせず、再提出を待つために使う。
+ */
+export function unsentEdits(state, dept) {
+  const submission = state.submitted[dept] && state.submittedAnswers?.[dept];
+  if (!submission) return [];
+  return itemsOf(state, dept).filter((it) => submission[it.key] && differsFromSubmitted(state, it, dept));
+}
+
 export function deptStatus(state, dept) {
   if (openReturns(state, dept).length) return 'returned';
   if (needsResubmission(state, dept)) return 'resubmit';
-  if (state.submitted[dept]) return additionalItems(state, dept).length ? 'additional' : 'submitted';
+  if (state.submitted[dept]) {
+    if (additionalItems(state, dept).length) return 'additional';
+    return unsentEdits(state, dept).length ? 'modified' : 'submitted';
+  }
   return itemsOf(state, dept).some((it) => parsed(state, it, dept).state !== 'empty') ? 'draft' : 'none';
 }
 /** 画面・連絡文に出す状態の名前。差戻しと追加回答が重なっていれば両方を示す。 */
@@ -306,8 +320,10 @@ export function statusLabel(state, dept) {
   if (status === 'returned' && additionalItems(state, dept).length) return `${STATUS.returned}・${STATUS.additional}`;
   return STATUS[status];
 }
-/** 前回の提出値を残したまま、再提出を待っている（差戻し・追加回答待ち・旧形式）。 */
-export const awaitingResubmission = (state, dept) => ['returned', 'additional', 'resubmit'].includes(deptStatus(state, dept));
+/** 再提出を待っている理由（「再提出待ち（…）」の括弧内に入れる）。 */
+export const resubmitReason = (state, dept) => (deptStatus(state, dept) === 'modified' ? '提出後の修正が未提出' : statusLabel(state, dept));
+/** 前回の提出値を残したまま、再提出を待っている（差戻し・追加回答待ち・未提出の修正・旧形式）。 */
+export const awaitingResubmission = (state, dept) => ['returned', 'additional', 'modified', 'resubmit'].includes(deptStatus(state, dept));
 
 /** 提出できない理由の一覧（空なら提出できる）。 */
 export function submitBlockers(state, dept) {
@@ -451,7 +467,7 @@ export function outputPlan(state) {
       const corrected = !!state.submittedAnswers[d][it.key].correction;
       source = deptName(d) + (corrected ? '（とりまとめ課修正）' : '');
       if (awaitingResubmission(state, d)) {
-        const waiting = `再提出待ち（${statusLabel(state, d)}）`;
+        const waiting = `再提出待ち（${resubmitReason(state, d)}）`;
         if (p.state === 'empty' && !it.optional) {
           // 任意から必須に変わり、前回の提出が空欄だった項目
           plan.pending.push({ item: it, why: `${waiting}：前回の提出が空欄（任意だった項目）のため、再提出まで原票を維持` });
@@ -530,10 +546,12 @@ export function requestText(state, url) {
 
 export function reminderText(state, url) {
   // 差戻し中の課には差戻しの連絡文で知らせる。
-  const late = DEPTS.filter((d) => d.id !== COORDINATOR && itemsOf(state, d.id).length && ['none', 'draft', 'resubmit', 'additional'].includes(deptStatus(state, d.id)));
+  const late = DEPTS.filter((d) => d.id !== COORDINATOR && itemsOf(state, d.id).length && ['none', 'draft', 'resubmit', 'additional', 'modified'].includes(deptStatus(state, d.id)));
   const addedNote = (id) => {
     const added = additionalItems(state, id);
-    return added.length ? `　追加された項目 ${added.length}件：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : '';
+    if (added.length) return `　追加された項目 ${added.length}件：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}`;
+    const edited = unsentEdits(state, id);
+    return edited.length ? `　提出後に修正した未提出の項目 ${edited.length}件` : '';
   };
   return {
     depts: late,
