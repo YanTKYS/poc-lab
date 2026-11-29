@@ -223,8 +223,11 @@ test('課内確認用の印刷は入力直後の回答を含み、絞り込み�
   await page.getByRole('button', { name: '回答の受付を始める' }).click();
   await pickDept(page, '市民課');
 
+  const status = page.locator('.ans-head .badge');
+  await expect(status).toHaveText('未着手');
   const input = field(page, '取組状況!C5');
   await input.fill('12');
+  await expect(status).toHaveText('作成中');
   const printed = await printAnswers(page);
   const printedValue = printed.locator('tr', { hasText: '取組状況 C5' }).locator('td').last();
   await expect(printedValue).toHaveText('12');
