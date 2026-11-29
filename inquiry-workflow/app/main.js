@@ -269,14 +269,21 @@ const actions = {
   },
   return: (el) => {
     const it = S.state.items[el.dataset.key];
-    openDialog('この項目を差し戻す', `<p><b>${esc(it.label)}</b>（${esc(M.deptName(el.dataset.dept))}）</p>
+    const dept = el.dataset.dept;
+    const blocker = M.returnBlocker(S.state, it.key, dept);
+    if (blocker) return toast(blocker);
+    const others = M.ownersOf(it).filter((d) => d !== dept);
+    openDialog('この項目を差し戻す', `<p><b>${esc(it.sheet)} ${esc(it.cell)}　${esc(it.label)}</b></p>
+      <p>差し戻す課：<b data-testid="return-dept">${esc(M.deptName(dept))}</b></p>
+      ${others.length ? `<p class="hint" data-testid="return-scope">複数課で回答する項目です。差し戻すのは${esc(M.deptName(dept))}だけで、${esc(others.map(M.deptName).join('・'))}の提出値・提出状態は変わりません。</p>` : ''}
       <label class="fld">理由（回答部署の画面の一番上に表示されます）<textarea id="return-reason" rows="3" required></textarea></label>`,
     `<button type="button" data-act="close-dialog">やめる</button><button type="button" class="primary" data-act="return-ok" data-key="${esc(el.dataset.key)}" data-dept="${el.dataset.dept}">差し戻す</button>`);
   },
   'return-ok': (el) => {
     const reason = document.getElementById('return-reason').value.trim();
     if (!reason) return toast('理由を入力してください');
-    M.returnItem(S.state, el.dataset.key, el.dataset.dept, reason);
+    const rec = M.returnItem(S.state, el.dataset.key, el.dataset.dept, reason);
+    if (!rec) { closeDialog(); render(); return toast(M.returnBlocker(S.state, el.dataset.key, el.dataset.dept) || '差し戻せません'); }
     closeDialog();
     commit(`差戻し ${el.dataset.key}（${M.deptName(el.dataset.dept)}）`);
     toast('差し戻しました。連絡文のコピーを試せます（デモ専用）');

@@ -278,6 +278,27 @@ function historyHtml(key, dept) {
     ${eds.map((e) => `<li>${fmtTime(e.at)} とりまとめ課が修正（${esc(e.before || '空欄')} → ${esc(e.after || '空欄')}）</li>`).join('')}</ul></details>`;
 }
 
+/**
+ * 複数課項目の内訳1課分：回答、その課の状態、この項目の差戻し（未解消・解消済みの結果）、履歴、この課だけへの差戻し。
+ * 集約全体の注意（確定値の状態）は行の右端に別に出す。
+ */
+function partHtml(st, it, d) {
+  const recs = M.returnsOf(st, it.key, d);
+  const open = recs.find((r) => !r.resolved);
+  const last = recs.find((r) => r.resolved);
+  const status = M.deptStatus(st, d);
+  const notes = [];
+  if (open) notes.push(`<span class="part-returned">差戻し中（未解消）：${esc(open.reason)}</span>${open.reply.trim() ? `<span class="muted">／返答（未提出）：${esc(open.reply)}</span>` : ''}`);
+  else if (last?.dropped) notes.push('<span class="muted">以前の差戻しは担当対象外になったため回答不要として解消</span>');
+  else if (last) notes.push(`<span class="muted">差戻し「${esc(last.reason)}」→ ${last.before === last.after ? `値は変更なしで再提出${last.reply ? `（返答「${esc(last.reply)}」）` : ''}` : `再提出で修正（${esc(last.before || '空欄')} → ${esc(last.after || '空欄')}）`}</span>`);
+  if (!open && status !== 'submitted') notes.push(`<span class="muted">課の状態：${esc(M.statusLabel(st, d))}</span>`);
+  const blocker = M.returnBlocker(st, it.key, d);
+  return `<li data-part="${d}"><b>${esc(M.deptName(d))}</b>：<span class="part-ans">${reviewAnswerHtml(st, it, d)}</span>
+    ${notes.length ? `<div class="part-notes">${notes.join('<br>')}</div>` : ''}
+    <div class="btn-row">${blocker ? '' : `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">この課に差し戻す</button>`}</div>
+    ${historyHtml(it.key, d)}</li>`;
+}
+
 function reviewAnswerHtml(st, it, dept) {
   const answer = M.submittedAnswerOf(st, it.key, dept);
   const draft = esc(answerText(st, it, dept)) || '空欄';
@@ -323,17 +344,17 @@ function reviewHtml() {
       const fs = M.finalStatus(st, it);
       const ready = M.allOwnersSubmitted(st, it);
       const sug = M.mergeSuggestion(st, it);
-      const waiting = owners.filter((d) => !M.hasFinalBasis(st, it, d));
+      const waiting = M.waitingOwners(st, it).map((w) => `${M.deptName(w.dept)}（${w.why}）`);
       const caution = {
-        none: `確定値が未設定${waiting.length ? `（有効な提出値を待っています：${waiting.map(M.deptName).join('・')}）` : ''}`,
-        waiting: `確定値はありますが、有効な提出値を待っているため書き出しません（${waiting.map(M.deptName).join('・')}）`,
+        none: `確定値が未設定${waiting.length ? `（有効な提出値を待っています：${waiting.join('・')}）` : ''}`,
+        waiting: `確定値はありますが、有効な提出値を待っているため書き出しません（${waiting.join('・')}）`,
         stale: '確定した後に回答または担当課の構成が変わりました。回答を見直して、確定し直してください（それまで書き出しません）',
         recheck: '合計の候補で確定した値ですが、単純合計できる項目として設定されていない（または設定が変わった）ため書き出しません。値を再確認して、確定し直してください',
         ok: '',
       }[fs];
       const guide = aggregationGuideHtml(it, sug, ready);
       if (f === 'caution' ? !caution : f !== 'all' && !owners.includes(f)) continue;
-      const parts = owners.map((d) => `<li><b>${esc(M.deptName(d))}</b>：${reviewAnswerHtml(st, it, d)}</li>`).join('');
+      const parts = owners.map((d) => partHtml(st, it, d)).join('');
       rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
         <td colspan="2"><ul class="parts">${parts}</ul>
           ${guide}
@@ -368,7 +389,7 @@ function reviewHtml() {
       <td>${esc(M.deptName(d))}</td>
       <td class="ans">${reviewAnswerHtml(st, it, d)}${historyHtml(it.key, d)}</td>
       <td class="caution">${esc(caution)}
-        <div class="btn-row">${hasAnswer && !open ? `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">差戻し</button>` : ''}
+        <div class="btn-row">${!M.returnBlocker(st, it.key, d) ? `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">差戻し</button>` : ''}
           ${hasAnswer && status === 'submitted' ? `<button type="button" data-act="edit" data-key="${esc(it.key)}" data-dept="${d}">編集</button>` : ''}</div></td></tr>`);
   }
   return `<label class="fld inline">表示 <select id="filter">
