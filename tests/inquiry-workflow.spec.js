@@ -50,6 +50,15 @@ async function submitDept(page, label = '提出する') {
   await expect(page.locator('.ans-head .badge')).toHaveText('提出済み');
 }
 
+async function printAnswers(page) {
+  // 印刷ダイアログを開かず、ブラウザが印刷直前に発火するイベントを再現する。
+  await page.evaluate(() => {
+    window.print = () => window.dispatchEvent(new Event('beforeprint'));
+  });
+  await page.getByRole('button', { name: '回答一覧を印刷（課内確認用）' }).click();
+  return page.locator('.print-only');
+}
+
 test('一連の操作：割当て→回答→提出→差戻し→再提出→集約→確認用Excel', async ({ page }) => {
   await open(page);
   await expect(page.locator('.banner')).toContainText('架空データ専用');
@@ -110,6 +119,7 @@ test('一連の操作：割当て→回答→提出→差戻し→再提出→�
   await field(page, '取組状況!C17').fill('窓口の混雑。');
   await expect(page.locator('#done-count')).toHaveText('6');
   await submitDept(page);
+  await expect(await printAnswers(page)).toContainText('提出状態 提出済み');
 
   // ---- 施設管理課：Excelからの貼り付けで表にまとめて入力 ----
   await pickDept(page, '施設管理課');
@@ -121,6 +131,8 @@ test('一連の操作：割当て→回答→提出→差戻し→再提出→�
     dt.setData('text/plain', text);
     document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, tsv);
+  const printedTable = await printAnswers(page);
+  await expect(printedTable.locator('tr', { hasText: '施設別実績 F9' }).locator('td').last()).toHaveText('41000');
   await expect(field(page, '施設別実績!F9')).toHaveValue('41000');
   await field(page, '取組状況!C17').fill('予約システムが施設ごとに異なる。');
   await submitDept(page);
@@ -150,6 +162,9 @@ test('一連の操作：割当て→回答→提出→差戻し→再提出→�
   await expect(page.locator('dialog')).toContainText('差戻しに未対応');
   await page.getByRole('button', { name: '入力に戻る' }).click();
   await page.locator('.returns [data-key="取組状況!C6"]').selectOption('導入予定');
+  const printedReturn = await printAnswers(page);
+  await expect(printedReturn).toContainText('提出状態 差戻し（再提出前の内容）');
+  await expect(printedReturn.locator('tr', { hasText: '取組状況 C6' }).locator('td').last()).toHaveText('導入予定');
   await submitDept(page, '再提出する');
   await expect(page.locator('.returns')).toHaveCount(0);
 
@@ -197,6 +212,37 @@ test('一連の操作：割当て→回答→提出→差戻し→再提出→�
   expect(cells['施設別実績'].get('F9').value).toBe(41000);
   expect(cells['施設別実績'].get('C13').formula).toBe('SUM(C5:C12)');
   expect(cells['基本情報'].get('D4').value).toBe('012345');
+});
+
+test('課内確認用の印刷は入力直後の回答を含み、絞り込み中も自課の全項目を出す', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await pickDept(page, '市民課');
+
+  const input = field(page, '取組状況!C5');
+  await input.fill('12');
+  const printed = await printAnswers(page);
+  const printedValue = printed.locator('tr', { hasText: '取組状況 C5' }).locator('td').last();
+  await expect(printedValue).toHaveText('12');
+  await expect(printed.locator('h1')).toContainText('地域デジタル化取組状況調査（架空）　市民課');
+  await expect(printed).toContainText(/作成日時 \d{4}年\d{1,2}月\d{1,2}日/);
+  await expect(printed).toContainText('提出状態 作成中（未提出の内容）');
+
+  await input.fill('15');
+  await printAnswers(page);
+  await expect(printedValue).toHaveText('15');
+
+  await page.locator('#only-missing').check();
+  await expect(input).toHaveCount(0);
+  await printAnswers(page);
+  await expect(printedValue).toHaveText('15');
+  await expect(printed.locator('tbody td:first-child')).toHaveText(
+    ['C5', 'D5', 'C6', 'D6', 'C7', 'D7', 'C8', 'D8', 'C16', 'C17'].map((cell) => `取組状況 ${cell}`),
+  );
 });
 
 test('対象外のファイルは登録せず、理由を示す', async ({ page }) => {
@@ -412,6 +458,9 @@ test('非表示シート（hidden・veryHidden）は割当て・回答の対象�
   await expect(page.locator('.sheet-sec h2')).toHaveText(['取組状況']);
   await expect(page.locator('table.tbl-in')).toHaveCount(0);
   await expect(field(page, '取組状況!C11').locator('option')).toHaveText(['選んでください', '実施済み', '実施予定', '未実施']);
+  const printed = await printAnswers(page);
+  await expect(printed.locator('tbody tr')).not.toHaveCount(0);
+  await expect(printed).not.toContainText(/施設別実績|記入要領/);
 
   // 残りをデモ用ショートカットで提出済みにし、複数課項目を確定して出力
   await role(page, 'とりまとめ部署');

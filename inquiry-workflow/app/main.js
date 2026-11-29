@@ -6,7 +6,7 @@ import * as M from './model.js';
 import { S, zip, load, save, reset, bytesToB64, sourceBytes, layout, answerUrl } from './store.js';
 import { esc, gridHtml, dialogHtml, savedText } from './ui.js';
 import { coordinatorHtml, selPanelHtml, selectedKeys, addSelectedAsInput } from './views-coordinator.js';
-import { answerHtml, precheckHtml } from './views-answer.js';
+import { answerHtml, precheckHtml, printAnswersHtml } from './views-answer.js';
 import { applySampleAssignment, applySampleSubmissions } from './sample.js';
 
 const SAMPLE = { file: 'fixtures/genpyo.xlsx', title: '地域デジタル化取組状況調査（架空）' };
@@ -427,6 +427,11 @@ app.addEventListener('paste', (e) => {
 });
 
 dlg.addEventListener('close', () => { dlg.innerHTML = ''; });
+
+window.addEventListener('beforeprint', () => {
+  const answers = app.querySelector('.print-only');
+  if (answers) answers.innerHTML = printAnswersHtml(S.ui.dept);
+});
 
 // ---- ファイル ---------------------------------------------------------------
 async function readFile(file) {

@@ -180,9 +180,18 @@ function deptHtml(dept) {
   ${!groups.length && S.ui.onlyMissing ? '<p class="empty">未入力・誤りの項目はありません。</p>' : ''}
   ${resolvedCount ? `<p class="hint">解消済みの差戻し ${resolvedCount}件は、とりまとめ課の画面に履歴として残っています。</p>` : ''}
   <div class="submit-bar">${locked ? '' : `<button type="button" class="primary" data-act="precheck">${status === 'returned' ? '再提出前の確認へ →' : '提出前の確認へ →'}</button>`}</div>
-  <section class="print-only" aria-hidden="true"><h1>${esc(st.inquiry.title)}　${esc(M.deptName(dept))} 回答一覧</h1>
+  <section class="print-only"></section>`;
+}
+
+export function printAnswersHtml(dept) {
+  const st = S.state;
+  const status = M.deptStatus(st, dept);
+  const createdAt = new Date().toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'medium' });
+  const note = status === 'returned' ? '（再提出前の内容）' : status === 'submitted' ? '' : '（未提出の内容）';
+  return `<h1>${esc(st.inquiry.title)}　${esc(M.deptName(dept))} 回答一覧（課内確認用）</h1>
+    <p>作成日時 ${esc(createdAt)}<br>提出状態 ${M.STATUS[status]}${note}</p>
     <table><thead><tr><th>位置</th><th>項目</th><th>回答</th></tr></thead><tbody>
-    ${items.map((it) => `<tr><td>${esc(it.sheet)} ${esc(it.cell)}</td><td>${esc(it.label)}</td><td>${esc(answerText(st, it, dept))}</td></tr>`).join('')}</tbody></table></section>`;
+    ${M.itemsOf(st, dept).map((it) => `<tr><td>${esc(it.sheet)} ${esc(it.cell)}</td><td>${esc(it.label)}</td><td>${esc(answerText(st, it, dept))}</td></tr>`).join('')}</tbody></table>`;
 }
 
 /** 提出前の確認（ダイアログの中身）。 */
