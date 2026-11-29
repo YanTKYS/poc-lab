@@ -548,3 +548,102 @@ test('最後の差戻し・追加の対象を担当から外しても、未提�
   M.assign(state, ['取組状況!C6'], ['zeimu']);
   assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
 });
+
+// ---- 複数課項目の合計候補（#32） ------------------------------------------------
+test('割合の複数課項目は合計の候補を出さず、各課の値を確認して手入力で確定し出力できる', () => {
+  const { state } = fresh();
+  applySampleAssignment(state);
+  const key = '取組状況!C12';
+  const item = state.items[key];
+  assert.equal(item.type, 'percent');
+  M.assign(state, [key], ['fukushi', 'kosodate']);
+  applySampleAnswers(state, answers, ['fukushi', 'kosodate']);
+  M.setAnswer(state, key, 'fukushi', '80');
+  M.setAnswer(state, key, 'kosodate', '60');
+  M.submit(state, 'fukushi');
+  M.submit(state, 'kosodate');
+  assert.equal(M.mergeSuggestion(state, item), null, '80%＋60%＝140% の候補を出さない');
+  assert.equal(M.setSummable(state, key, true).ok, false, '割合には単純合計の設定をできない');
+  assert.equal(M.canSum(item), false);
+  // 合計の確定方法を指定されても、候補がない以上は手入力として記録する
+  assert.equal(M.setFinal(state, key, '70', 'sum').ok, true);
+  assert.equal(state.finals[key].by, 'manual');
+  assert.equal(M.finalStatus(state, item), 'ok');
+  assert.equal(writeOf(state, key).value, 0.7);
+});
+
+test('数値の複数課項目は、単純合計できると設定したときだけ合計の候補を出し、設定は保存・復元される', () => {
+  const { state } = fresh();
+  for (const a of [{ k: '取組状況!C16', d: ['shimin', 'zeimu'] }]) M.assign(state, [a.k], a.d);
+  const key = '取組状況!C16';
+  M.setAnswer(state, key, 'shimin', '3');
+  M.setAnswer(state, key, 'zeimu', '2');
+  for (const d of ['shimin', 'zeimu']) for (const it of M.itemsOf(state, d)) if (it.key !== key) M.setAnswer(state, it.key, d, it.type === 'date' ? '2026-01-01' : it.options?.[0] ?? '1');
+  assert.equal(M.submit(state, 'shimin').ok, true);
+  assert.equal(M.submit(state, 'zeimu').ok, true);
+  assert.equal(M.mergeSuggestion(state, state.items[key]), null, '未確認（初期値）は合計の候補を出さない');
+  assert.equal(M.setSummable(state, key, true).ok, true);
+  const restored = JSON.parse(JSON.stringify(state));
+  const sug = M.mergeSuggestion(restored, restored.items[key]);
+  assert.deepEqual([sug.by, sug.raw, sug.label], ['sum', '5', '合計 3＋2']);
+  // 候補を採用しただけでは確定しない。採用後に書き換えた値は手入力として記録する
+  assert.equal(restored.finals[key], undefined);
+  M.setFinal(restored, key, '6', 'sum');
+  assert.equal(restored.finals[key].by, 'manual');
+  M.setFinal(restored, key, '5', 'sum');
+  assert.equal(restored.finals[key].by, 'sum');
+  assert.equal(writeOf(restored, key).value, 5);
+});
+
+test('例の割当ては問12を合計できる項目にする。該当なしの課は合計に含めないことを示す', () => {
+  const { state } = opened();
+  assert.equal(M.canSum(state.items['取組状況!C16']), true);
+  assert.equal(M.canSum(state.items['取組状況!C17']), false);
+  applySampleSubmissions(state, answers, ['dx', 'shimin', 'zeimu', 'fukushi', 'kosodate', 'shisetsu']);
+  const key = '取組状況!C16';
+  M.assign(state, [key], ['shimin', 'zeimu', 'fukushi']);
+  M.setNA(state, key, 'fukushi', true);
+  M.submit(state, 'fukushi');
+  const sug = M.mergeSuggestion(state, state.items[key]);
+  assert.deepEqual([sug.raw, sug.depts, sug.note], ['5', ['shimin', 'zeimu'], '福祉課（該当なし）は含めていません']);
+  assert.match(M.mergeSuggestion(state, state.items['取組状況!C17']).raw, /^【市民課】/);
+});
+
+test('合計の設定がない・取り消した項目の合計確定値は再確認が必要で、再確定するまで出力しない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['dx', 'shimin', 'zeimu', 'fukushi', 'kosodate', 'shisetsu']);
+  const sumKey = '取組状況!C16';
+  const textKey = '取組状況!C17';
+  const sum = state.items[sumKey];
+  M.setFinal(state, sumKey, '5', 'sum');
+  M.setFinal(state, textKey, M.mergeSuggestion(state, state.items[textKey]).raw, 'concat');
+  assert.deepEqual([M.finalStatus(state, sum), writeOf(state, sumKey).value], ['ok', 5]);
+
+  // 旧保存形式（加算可否の設定がない）で合計確定していた値：値は残すが出力しない
+  const legacy = JSON.parse(JSON.stringify(state));
+  delete legacy.items[sumKey].summable;
+  assert.equal(M.finalStatus(legacy, legacy.items[sumKey]), 'recheck');
+  assert.equal(legacy.finals[sumKey].raw, '5');
+  assert.equal(writeOf(legacy, sumKey), undefined);
+  assert.match(pendingOf(legacy, sumKey).why, /単純合計できる項目として設定されていない/);
+  assert.equal(M.finalStatus(legacy, legacy.items[textKey]), 'ok', '文章の連結確定は失わない');
+  // 合計できると設定し直しても、確定し直すまでは使わない
+  M.setSummable(legacy, sumKey, true);
+  assert.equal(M.finalStatus(legacy, legacy.items[sumKey]), 'recheck');
+  M.setFinal(legacy, sumKey, '5', 'sum');
+  assert.deepEqual([M.finalStatus(legacy, legacy.items[sumKey]), writeOf(legacy, sumKey).value], ['ok', 5]);
+
+  // 設定を取り消した場合も同じ。手動確定値は一律に取り消さない
+  M.setSummable(state, sumKey, false);
+  assert.equal(M.finalStatus(state, sum), 'recheck');
+  assert.equal(M.mergeSuggestion(state, sum), null);
+  M.setFinal(state, sumKey, '5');
+  assert.deepEqual([state.finals[sumKey].by, M.finalStatus(state, sum), writeOf(state, sumKey).value], ['manual', 'ok', 5]);
+  M.setSummable(state, sumKey, true);
+  assert.equal(M.finalStatus(state, sum), 'ok', '手入力の確定値は設定の変更で失効しない');
+
+  // 提出値がそろうまで確定しない・差戻し中は保留、のルールは維持
+  M.returnItem(state, sumKey, 'zeimu', '確認してください');
+  assert.equal(M.finalStatus(state, sum), 'waiting');
+  assert.equal(M.mergeSuggestion(state, sum), null);
+});

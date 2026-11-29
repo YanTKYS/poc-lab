@@ -786,3 +786,59 @@ test('受付開始後に提出済みの課へ必須項目を追加すると、�
   const book = readAllCells(zip.unzip(new Uint8Array(await readFile(await download.path()))));
   expect(book['基本情報'].get('D4').value).toBe('099999');
 });
+
+test('複数課項目の合計候補は、単純合計できると設定した数値だけに出し、割合は手入力で確定する', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  // 割合の項目（取組状況 C12）を福祉課・子育て支援課の複数課項目にする
+  await page.locator('.sheet-tabs button', { hasText: '取組状況' }).click();
+  await page.fill('#range-input', 'C12');
+  await page.getByRole('button', { name: '選択', exact: true }).click();
+  await page.locator('summary', { hasText: '複数課で回答する項目にする' }).click();
+  for (const d of ['fukushi', 'kosodate']) await page.locator(`input[name=multi][value=${d}]`).check();
+  await page.getByRole('button', { name: '選んだ課に割り当てる' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await tab(page, '③ 進捗・集約');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await page.selectOption('#filter', 'all');
+
+  const review = page.getByTestId('review');
+  const percent = review.locator('tr', { hasText: '取組状況 C12' });
+  await expect(percent.locator('.parts')).toContainText('福祉課');
+  await expect(percent.locator('.parts')).toContainText('子育て支援課');
+  await expect(percent.getByRole('button', { name: /合計/ })).toHaveCount(0);
+  await expect(percent.locator('[data-summable]')).toHaveCount(0);
+  await expect(percent.getByTestId('merge-guide')).toContainText('分母・分子や算出根拠を確認し、確定値を入力してください');
+  await percent.locator('[data-final]').fill('12.5');
+  await percent.getByRole('button', { name: 'この値で確定' }).click();
+  await expect(percent).toContainText('確定済み（手入力）');
+
+  // 問12（例の割当てで合計できると設定済み）は 3＋2＝5 の候補を出す。設定を外すと候補は消え、再読み込み後も維持する
+  const multi16 = () => page.getByTestId('review').locator('tr', { hasText: '問12' });
+  await expect(multi16().locator('[data-summable]')).toBeChecked();
+  await expect(multi16().getByRole('button', { name: /合計 3＋2＝5 を採用/ })).toBeVisible();
+  await multi16().locator('[data-summable]').uncheck();
+  await expect(multi16().getByRole('button', { name: /合計/ })).toHaveCount(0);
+  await expect(multi16().getByTestId('merge-guide')).toContainText('合計できるか未確認');
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await tab(page, '③ 進捗・集約');
+  await page.selectOption('#filter', 'all');
+  await expect(multi16().locator('[data-summable]')).not.toBeChecked();
+  await multi16().locator('[data-summable]').check();
+  await multi16().getByRole('button', { name: /合計 3＋2＝5 を採用/ }).click();
+  await multi16().getByRole('button', { name: 'この値で確定' }).click();
+  await expect(multi16()).toContainText('確定済み（合計の候補）');
+  // 合計で確定したあとに設定を外すと、確定値は残るが再確認が必要になり、出力しない
+  await multi16().locator('[data-summable]').uncheck();
+  await expect(multi16()).toContainText('前回の確定値（合計の候補。いまは使いません）');
+  await expect(multi16()).toContainText('再確認');
+
+  await tab(page, '④ 確認用Excel');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '問8 オンライン手続の利用率 ／ 回答' })).toContainText('12.5％');
+  await expect(page.locator('table.tbl tr', { hasText: '取組状況 C16' }).first()).toContainText('単純合計できる項目として設定されていない');
+});

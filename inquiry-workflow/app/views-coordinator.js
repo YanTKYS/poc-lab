@@ -252,6 +252,18 @@ function reviewAnswerHtml(st, it, dept) {
   return `<span class="muted">${label}：</span>${shown}${difference}`;
 }
 
+/** 複数課項目のまとめ方の案内。合計の候補は、単純合計できると設定した数値型の項目だけ（判定は業務モデルの canSum）。 */
+function aggregationGuideHtml(it, sug, ready) {
+  const note = sug?.note && ready ? `<p class="hint" data-testid="merge-note">候補の対象：${esc(sug.depts.map(M.deptName).join('・'))}。${esc(sug.note)}。</p>` : '';
+  if (it.type === 'number') {
+    return `<label class="check small"><input type="checkbox" data-summable="${esc(it.key)}"${M.canSum(it) ? ' checked' : ''}> この項目は単純合計できる（同じ単位で、課の間で重複のない件数・金額など）</label>
+      ${M.canSum(it) ? note : '<p class="hint" data-testid="merge-guide">合計できるか未確認のため、合計の候補は出しません。平均・単価・比率などは、各課の提出値と算出根拠を確認して確定値を入力してください。</p>'}`;
+  }
+  if (it.type === 'percent') return '<p class="hint" data-testid="merge-guide">割合の項目です。各課の値は単純に合計できません。分母・分子や算出根拠を確認し、確定値を入力してください。</p>';
+  if (it.type === 'text') return note;
+  return '<p class="hint" data-testid="merge-guide">各課の提出値を確認して、確定値を入力してください。</p>';
+}
+
 function reviewHtml() {
   const st = S.state;
   const f = S.ui.filter;
@@ -269,17 +281,20 @@ function reviewHtml() {
         none: `確定値が未設定${waiting.length ? `（有効な提出値を待っています：${waiting.map(M.deptName).join('・')}）` : ''}`,
         waiting: `確定値はありますが、有効な提出値を待っているため書き出しません（${waiting.map(M.deptName).join('・')}）`,
         stale: '確定した後に回答または担当課の構成が変わりました。回答を見直して、確定し直してください（それまで書き出しません）',
+        recheck: '合計の候補で確定した値ですが、単純合計できる項目として設定されていない（または設定が変わった）ため書き出しません。値を再確認して、確定し直してください',
         ok: '',
       }[fs];
+      const guide = aggregationGuideHtml(it, sug, ready);
       if (f === 'caution' ? !caution : f !== 'all' && !owners.includes(f)) continue;
       const parts = owners.map((d) => `<li><b>${esc(M.deptName(d))}</b>：${reviewAnswerHtml(st, it, d)}</li>`).join('');
       rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
         <td colspan="2"><ul class="parts">${parts}</ul>
+          ${guide}
           <label class="fld">確定値（原票に書く値）
             ${it.type === 'text' ? `<textarea rows="3" data-final="${esc(it.key)}">${esc(fin?.raw ?? '')}</textarea>` : `<input type="text" inputmode="decimal" data-final="${esc(it.key)}" value="${esc(fin?.raw ?? '')}">`}</label>
           <div class="btn-row">${sug && ready ? `<button type="button" data-act="final-suggest" data-key="${esc(it.key)}">${esc(sug.by === 'sum' ? `${sug.label}＝${sug.raw} を採用` : '各課の回答を連結して入れる')}</button>` : ''}
-            <button type="button" class="primary" data-act="final-set" data-key="${esc(it.key)}"${ready ? '' : ' disabled'}>${fs === 'stale' ? 'この値で確定し直す' : 'この値で確定'}</button>
-            ${fs === 'ok' ? '<span class="okmark">確定済み</span>' : fin ? '<span class="muted">前回の確定値（いまは使いません）</span>' : ''}
+            <button type="button" class="primary" data-act="final-set" data-key="${esc(it.key)}"${ready ? '' : ' disabled'}>${fs === 'stale' || fs === 'recheck' ? 'この値で確定し直す' : 'この値で確定'}</button>
+            ${fs === 'ok' ? `<span class="okmark">確定済み</span><span class="muted">（${esc(M.FINAL_BY[fin.by] ?? M.FINAL_BY.manual)}）</span>` : fin ? `<span class="muted">前回の確定値（${esc(M.FINAL_BY[fin.by] ?? M.FINAL_BY.manual)}。いまは使いません）</span>` : ''}
             ${fin ? `<button type="button" class="link" data-act="final-clear" data-key="${esc(it.key)}">確定を取り消す</button>` : ''}</div>
           ${ready ? '' : '<p class="hint">すべての担当課からこの項目の有効な提出値がそろうと確定できます。</p>'}</td>
         <td class="caution">${esc(caution)}</td></tr>`);

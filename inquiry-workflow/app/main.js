@@ -293,7 +293,7 @@ const actions = {
     if (p.state !== 'ok') return toast(p.state === 'empty' ? '確定値を入力してください' : p.error);
     const r = M.setFinal(S.state, it.key, box.value, box.dataset.by || 'manual');
     if (!r.ok) return toast(r.reason);
-    commit(`複数課項目を確定 ${it.key}`);
+    commit(`複数課項目を確定 ${it.key}（${M.FINAL_BY[S.state.finals[it.key].by]}）`);
   },
   'final-clear': (el) => { M.clearFinal(S.state, el.dataset.key); commit(`確定を取り消す ${el.dataset.key}`); },
   export: () => exportXlsx(),
@@ -402,6 +402,11 @@ app.addEventListener('change', (e) => {
   if (S.ui.role === 'answer' && el.dataset.key && el.tagName === 'SELECT') { setFromInput(el); log(`選択 ${el.dataset.key}`); return saveSoon(); }
   if (el.id === 'only-missing') { S.ui.onlyMissing = el.checked; return render(); }
   if (el.id === 'filter') { S.ui.filter = el.value; return render(); }
+  if (el.dataset.summable) {
+    const r = M.setSummable(S.state, el.dataset.summable, el.checked);
+    if (!r.ok) { toast(r.reason); return render(); }
+    return commit(`単純合計できる項目に${el.checked ? '設定' : 'しない'} ${el.dataset.summable}`);
+  }
   if (el.id === 'deadline') { S.state.inquiry.deadline = el.value; return commit('庁内締切を設定'); }
   if (el.id === 'na-text') { S.state.inquiry.naAsText = el.checked; S.ui.output = null; return commit('該当なしの書き方を変更'); }
   if (el.id === 'file' && el.files[0]) return readFile(el.files[0]);
