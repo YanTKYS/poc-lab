@@ -706,3 +706,83 @@ test('出力前確認：書き込まない項目に、原票のまま残る内�
   expect(await row.locator('.orig').textContent()).toBe('　年　月');
   await expect(page.locator('th', { hasText: '原票の内容（そのまま残る）' })).toBeVisible();
 });
+
+test('受付開始後に提出済みの課へ必須項目を追加すると、追加回答待ちになり取消しなしで再提出できる', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await tab(page, '③ 進捗・集約');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  const shiminRow = page.getByTestId('progress').locator('tr', { hasText: '市民課' });
+  await expect(shiminRow).toContainText('提出済み');
+  await expect(shiminRow).toContainText('6 / 6');
+  const zeimuBefore = await page.getByTestId('progress').locator('tr', { hasText: '税務課' }).textContent();
+
+  // 自課の必須項目（基本情報 D4）を市民課に割り当てる
+  await tab(page, '① 割当て');
+  await page.locator('.sheet-tabs button', { hasText: '基本情報' }).click();
+  await page.fill('#range-input', 'D4');
+  await page.getByRole('button', { name: '選択', exact: true }).click();
+  await page.locator('#sel-panel').getByRole('button', { name: '市民課', exact: true }).click();
+  const change = page.getByTestId('last-change');
+  await expect(change).toContainText('市民課');
+  await expect(change).toContainText('追加 1項目：基本情報 D4');
+  await expect(change).toContainText('再提出が必要');
+  await expect(change).toContainText('提出済み → 追加回答待ち');
+  await expect(change).toContainText('デジタル推進課');
+  await expect(change).toContainText('状態は変わりません（提出済み）');
+
+  await tab(page, '③ 進捗・集約');
+  await expect(shiminRow.locator('.badge')).toHaveText('追加回答待ち');
+  await expect(shiminRow).toContainText('6 / 7');
+  await expect(shiminRow).toContainText('基本情報 D4');
+  await expect(page.getByTestId('progress').locator('tr', { hasText: '税務課' })).toHaveText(zeimuBefore);
+  await expect(page.getByRole('button', { name: /催促文をコピー/ })).toContainText('市民課');
+  await expect(page.getByTestId('changes')).toContainText('基本情報 D4');
+
+  // 回答画面：提出取消しなしで入力でき、追加項目が分かる。既存の回答は残る
+  await pickDept(page, '市民課');
+  await expect(page.locator('.ans-head .badge')).toHaveText('追加回答待ち');
+  await expect(page.getByTestId('additional')).toContainText('基本情報 D4');
+  await expect(page.getByRole('button', { name: '提出を取り消して修正する' })).toHaveCount(0);
+  await expect(field(page, '取組状況!C5')).toHaveValue('12');
+  await expect(field(page, '取組状況!C5')).toBeEnabled();
+  await expect(field(page, '基本情報!D4')).toBeEnabled();
+  await expect(page.locator('#done-count')).toHaveText('6');
+  await field(page, '基本情報!D4').fill('099999');
+  const printed = await printAnswers(page);
+  await expect(printed).toContainText('提出状態 追加回答待ち（再提出前の内容）');
+  await expect(printed).toContainText('前回提出');
+
+  // 再提出までは追加項目の下書きを確認用Excelに出さない（再読み込みしても同じ）
+  await role(page, 'とりまとめ部署');
+  await tab(page, '④ 確認用Excel');
+  const pendingRow = page.locator('table.tbl tr', { hasText: '基本情報 D4' }).first();
+  await expect(pendingRow).toContainText('追加回答待ち');
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await tab(page, '④ 確認用Excel');
+  await expect(pendingRow).toContainText('追加回答待ち');
+  await expect(page.getByTestId('plan-rows')).not.toContainText('099999');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '問1 オンライン申請' }).first()).toContainText('再提出待ち（追加回答待ち）');
+
+  await pickDept(page, '市民課');
+  await expect(field(page, '基本情報!D4')).toHaveValue('099999');
+  await submitDept(page, '再提出する');
+  await expect(page.locator('#done-count')).toHaveText('7');
+  await role(page, 'とりまとめ部署');
+  await tab(page, '③ 進捗・集約');
+  await expect(shiminRow.locator('.badge')).toHaveText('提出済み');
+  await expect(shiminRow).toContainText('7 / 7');
+  await tab(page, '④ 確認用Excel');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '099999' })).toContainText('市民課');
+  await page.getByRole('button', { name: '確認用Excelを出力する' }).click();
+  await expect(page.getByTestId('export-result')).toContainText('問題なし');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
+  const book = readAllCells(zip.unzip(new Uint8Array(await readFile(await download.path()))));
+  expect(book['基本情報'].get('D4').value).toBe('099999');
+});
