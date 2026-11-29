@@ -15,10 +15,14 @@ export const TYPE_LABEL = { text: '文章', number: '数値', percent: '％', da
 export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', additional: '追加回答待ち', modified: '再提出待ち', returned: '差戻し', resubmit: '再提出が必要' };
 
 export const keyOf = (sheet, cell) => `${sheet}!${cell}`;
+// 担当の持ち方の版。2＝depts が空なら「担当未確認」（どの課の回答対象でもない）。
+// それより前（ownerModel なし）は、空の depts を「自課が回答」として扱っていた。読み込み時に migrateOwners で移行する。
+export const OWNER_MODEL = 2;
 
 export function newState() {
   return {
     version: 1,
+    ownerModel: OWNER_MODEL,
     inquiry: null, // { title, sourceName, sourceB64, deadline, opened, naAsText }
     items: {}, // key → 項目
     answers: {}, // key → { 課id → { raw, na, at } }
@@ -28,6 +32,7 @@ export function newState() {
     finals: {}, // key → 複数課項目の確定値 { raw, na, by }
     edits: [], // とりまとめ部署が直接直した記録
     changes: [], // 受付開始後の担当・入力対象・必須/任意の変更の記録（影響した課と項目）
+    ownerMigration: null, // 旧形式から移行したとき { at, keys }（自課担当にした項目。画面で知らせる）
     counters: { assignOps: 0 },
     log: [], // 操作の記録（評価用）
   };
@@ -54,10 +59,57 @@ export function addItem(state, d) {
 }
 
 export const itemList = (state) => Object.values(state.items).sort((a, b) => a.sheet.localeCompare(b.sheet) || a.row - b.row || a.col - b.col);
-/** 未割当ての項目は、とりまとめ部署（自課）が回答する。 */
-export const ownersOf = (item) => (item.depts.length ? item.depts : [COORDINATOR]);
+// 担当の区別：depts が空＝担当未確認／['dx']＝自課担当／他の1課＝他課担当／2課以上＝複数課担当（自課を含むこともある）。
+// 担当未確認の項目は、どの課の回答・提出・集約・確認用Excelの対象にもならない。
+export const ownersOf = (item) => item.depts;
+export const isUnconfirmed = (item) => !item.depts.length;
 export const isMulti = (item) => item.depts.length > 1;
 export const itemsOf = (state, dept) => itemList(state).filter((it) => ownersOf(it).includes(dept));
+export const unconfirmedItems = (state) => itemList(state).filter(isUnconfirmed);
+/** 担当の種類（画面の表示用）。 */
+export function ownerKind(item) {
+  if (isUnconfirmed(item)) return 'unconfirmed';
+  if (isMulti(item)) return 'multi';
+  return item.depts[0] === COORDINATOR ? 'self' : 'other';
+}
+
+/**
+ * 旧形式（空の担当＝自課）の保存データを移行する。
+ * 受付開始済みなら、空の担当を明示的な自課担当にする（回答・提出値・差戻し・確定値はそのまま）。
+ * 受付開始前なら、空の担当は担当未確認のまま。新しい形式（ownerModel=2）は何も変えない。
+ * @returns {string[]} 自課担当に移行した項目のキー
+ */
+export function migrateOwners(state) {
+  if (state.ownerModel >= OWNER_MODEL) return [];
+  const moved = [];
+  if (state.inquiry?.opened) {
+    for (const it of Object.values(state.items ?? {})) {
+      if (it.depts.length) continue;
+      it.depts = [COORDINATOR];
+      moved.push(it.key);
+    }
+    if (moved.length) state.ownerMigration = { at: Date.now(), keys: moved };
+  }
+  state.ownerModel = OWNER_MODEL;
+  return moved;
+}
+
+/** 回答の受付を始められない理由（空なら始められる）。担当未確認が残る間は始めない。 */
+export function openBlockers(state) {
+  const un = unconfirmedItems(state);
+  const out = [];
+  if (!Object.keys(state.items).length) out.push('入力セルがありません');
+  if (un.length) out.push(`担当未確認の項目が ${un.length} 件あります（担当課を割り当てるか、自課で回答するか、入力不要にしてください）`);
+  return out;
+}
+/** 回答の受付を始める。初回は担当未確認が0件のときだけ。 */
+export function openInquiry(state) {
+  if (state.inquiry.opened) return { ok: true, blockers: [] };
+  const blockers = openBlockers(state);
+  if (blockers.length) return { ok: false, blockers };
+  state.inquiry.opened = true;
+  return { ok: true, blockers: [] };
+}
 
 // ---- 割当て ------------------------------------------------------------
 // 受付開始後に担当・入力対象・必須/任意を変えたときは、影響した課と項目を state.changes に記録する。
@@ -75,6 +127,7 @@ function ownership(state) {
 export function trackChanges(state, action, fn, now = Date.now()) {
   if (!state.inquiry?.opened) { fn(); return null; }
   const beforeOwn = ownership(state);
+  const beforeUnconfirmed = new Set(unconfirmedItems(state).map((it) => it.key));
   const beforeItems = { ...state.items };
   const beforeStatus = Object.fromEntries(DEPTS.map((d) => [d.id, statusLabel(state, d.id)]));
   fn();
@@ -97,8 +150,10 @@ export function trackChanges(state, action, fn, now = Date.now()) {
       resubmit: awaitingResubmission(state, id),
     });
   }
-  if (!depts.length) return null;
-  const rec = { at: now, action, depts };
+  // 担当未確認になった項目（担当から戻した・受付開始後に追加した入力セル）
+  const unconfirmed = unconfirmedItems(state).filter((it) => !beforeUnconfirmed.has(it.key)).map(itemRef);
+  if (!depts.length && !unconfirmed.length) return null;
+  const rec = { at: now, action, depts, unconfirmed };
   (state.changes ??= []).push(rec);
   if (state.changes.length > 200) state.changes.splice(0, state.changes.length - 200);
   return rec;
@@ -112,11 +167,14 @@ function dropReturns(state, key, dept, why, now) {
   }
 }
 
-/** 項目をまとめて課に割り当てる（1回の操作として数える）。depts が空なら未割当てに戻す。 */
+/**
+ * 項目をまとめて課に割り当てる（1回の操作として数える）。depts が空なら担当未確認に戻す。
+ * 自課が回答する項目は ['dx'] を明示的に割り当てる。
+ */
 export function assign(state, keys, depts, now = Date.now()) {
   const hit = keys.filter((k) => state.items[k]);
   if (!hit.length) return 0;
-  const label = depts.length ? depts.map(deptName).join('・') : '未割当て（自課）';
+  const label = depts.length ? depts.map(deptName).join('・') : '担当未確認';
   trackChanges(state, `割当て → ${label}`, () => {
     for (const k of hit) {
       const item = state.items[k];
@@ -429,7 +487,8 @@ export function hasFinalBasis(state, item, dept) {
   const p = parseAnswer(item, answer);
   return p.state === 'ok' || p.state === 'na' || (p.state === 'empty' && item.optional);
 }
-export const allOwnersSubmitted = (state, item) => ownersOf(item).every((d) => hasFinalBasis(state, item, d));
+// 担当なし（担当未確認）を「全課提出済み」と判定しない
+export const allOwnersSubmitted = (state, item) => ownersOf(item).length > 0 && ownersOf(item).every((d) => hasFinalBasis(state, item, d));
 
 /**
  * 複数課項目の確定値の状態。
@@ -487,6 +546,10 @@ export function outputPlan(state) {
   for (const it of itemList(state)) {
     let p;
     let source;
+    if (isUnconfirmed(it)) {
+      plan.pending.push({ item: it, why: '担当未確認：どの課にも回答を依頼していないため、原票を維持' });
+      continue;
+    }
     if (isMulti(it)) {
       const fs = finalStatus(state, it);
       if (fs !== 'ok') { plan.pending.push({ item: it, why: pendingFinalReason(state, it, fs) }); continue; }

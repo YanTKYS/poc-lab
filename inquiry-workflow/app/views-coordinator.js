@@ -67,16 +67,17 @@ function assignHtml() {
   if (!S.ui.sheet || !L.sheets.some((x) => x.name === S.ui.sheet)) S.ui.sheet = (L.sheets.find((s) => M.itemList(st).some((it) => it.sheet === s.name)) ?? L.sheets[0]).name;
   const sheet = L.byName[S.ui.sheet];
   const items = M.itemList(st);
-  const unassigned = items.filter((it) => !it.depts.length);
+  const unconfirmed = items.filter(M.isUnconfirmed);
+  const self = items.filter((it) => it.depts.includes(M.COORDINATOR));
   const counts = (name) => {
     const all = items.filter((it) => it.sheet === name);
-    return { all: all.length, un: all.filter((it) => !it.depts.length).length };
+    return { all: all.length, un: all.filter(M.isUnconfirmed).length };
   };
   return `<div class="assign-layout">
     <section aria-label="原票">
       <div class="sheet-tabs" role="tablist">${L.sheets.map((s) => {
         const c = counts(s.name);
-        return `<button type="button" role="tab" data-act="sheet" data-sheet="${esc(s.name)}" aria-selected="${s.name === sheet.name}">${esc(s.name)}<small>${c.all ? `入力${c.all}${c.un ? `・未割当${c.un}` : ''}` : '入力なし'}</small></button>`;
+        return `<button type="button" role="tab" data-act="sheet" data-sheet="${esc(s.name)}" aria-selected="${s.name === sheet.name}">${esc(s.name)}<small>${c.all ? `入力${c.all}${c.un ? `・未確認${c.un}` : ''}` : '入力なし'}</small></button>`;
       }).join('')}</div>
       ${hiddenNoteHtml()}
       <p class="hint">セルをドラッグ（または Shift＋クリック）で範囲を選び、右の担当課を押します。行番号・列名・左上の角を押すと、行・列・シート全体を選べます。</p>
@@ -87,14 +88,17 @@ function assignHtml() {
     <aside class="panel" aria-label="割当て">
       <div class="stat-row">
         <div><b>${items.length}</b><span>入力セル</span></div>
-        <div><b>${items.length - unassigned.length}</b><span>割当て済み</span></div>
-        <div><b>${unassigned.length}</b><span>未割当て（自課）</span></div>
-        <div title="一括割当ての処理を行った回数（例：9範囲を割り当てれば9回）。クリックやドラッグの回数ではありません"><b data-testid="assign-ops">${st.counters.assignOps}</b><span>割当て処理（回）</span></div>
+        <div><b>${items.length - unconfirmed.length}</b><span>担当確定</span></div>
+        <div><b data-testid="unconfirmed-count">${unconfirmed.length}</b><span>担当未確認</span></div>
+        <div title="自課（${esc(M.deptName(M.COORDINATOR))}）が回答する項目。複数課項目に自課が含まれるものも数えます"><b data-testid="self-count">${self.length}</b><span>うち自課担当</span></div>
+        <div title="一括割当ての処理を行った回数（例：10範囲を割り当てれば10回）。クリックやドラッグの回数ではありません"><b data-testid="assign-ops">${st.counters.assignOps}</b><span>割当て処理（回）</span></div>
       </div>
       ${S.ui.lastChange ? `<div class="alert ${S.ui.lastChange.depts.some((d) => d.resubmit) ? 'warn' : 'ok'}" role="status" data-testid="last-change"><strong>受付開始後の変更を記録しました</strong>${changeHtml(S.ui.lastChange)}</div>` : ''}
+      ${migrationHtml()}
+      ${unconfirmedHtml()}
       <div id="sel-panel">${selPanelHtml()}</div>
       <details class="demo"><summary>デモ用ショートカット</summary>
-        <p class="hint">架空の原票専用。設計資料の例どおり、9範囲を9回の操作として割り当てます。</p>
+        <p class="hint">架空の原票専用。設計資料の例（9範囲）に自課が回答する基本情報（1範囲）を加え、10範囲を10回の一括割当て処理として割り当てます（ボタンを押す操作は1回です）。</p>
         <button type="button" data-act="sample-assign">例の割当てを適用する</button>
       </details>
       <p class="next"><button type="button" class="primary" data-act="tab" data-tab="request">依頼内容の確認へ →</button></p>
@@ -116,9 +120,10 @@ export function selPanelHtml() {
   ${keys.length ? `
     <h3>担当課を割り当てる</h3>
     <div class="dept-buttons">${others.map((d) => `<button type="button" class="chip-btn c-${d.id}" data-act="assign" data-dept="${d.id}">${esc(d.name)}</button>`).join('')}
-      <button type="button" class="chip-btn c-none" data-act="assign" data-dept="">割当てを外す（自課で回答）</button></div>
+      <button type="button" class="chip-btn c-dx" data-act="assign" data-dept="${M.COORDINATOR}">自課（${esc(M.deptName(M.COORDINATOR))}）が回答する</button>
+      <button type="button" class="chip-btn c-none" data-act="assign" data-dept="">担当未確認に戻す</button></div>
     <details class="multi"><summary>複数課で回答する項目にする</summary>
-      <div class="checks">${others.map((d) => `<label><input type="checkbox" name="multi" value="${d.id}"> ${esc(d.name)}</label>`).join('')}</div>
+      <div class="checks">${M.DEPTS.map((d) => `<label><input type="checkbox" name="multi" value="${d.id}"> ${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</label>`).join('')}</div>
       <button type="button" data-act="assign-multi">選んだ課に割り当てる</button>
     </details>
     <h3>その他</h3>
@@ -126,7 +131,8 @@ export function selPanelHtml() {
       <button type="button" data-act="optional" data-v="1">任意項目にする</button>
       <button type="button" data-act="optional" data-v="0">必須に戻す</button>
       <button type="button" data-act="remove-input">入力不要にする</button>
-    </div>` : '<p class="empty">この範囲に入力セルはありません。</p>'}
+    </div>
+    <p class="hint">「担当未確認に戻す」はどの課にも依頼しない状態に、「入力不要にする」は回答の対象から外します。</p>` : '<p class="empty">この範囲に入力セルはありません。</p>'}
   ${addable.length ? `<div class="btn-row"><button type="button" data-act="add-input">入力セルにする（${addable.length}セル）</button></div>` : ''}
   ${one ? `<h3>見出し・型（自動抽出。違っていたら直す）</h3>
     <label class="fld">見出し<input type="text" data-edit="label" value="${esc(one.label)}"></label>
@@ -151,6 +157,31 @@ export function addSelectedAsInput() {
   return n;
 }
 
+// ---- 担当未確認 ------------------------------------------------------------------
+/** 担当未確認の項目の一覧。押すと割当て画面で、その項目のシート・セルを選んだ状態になる。 */
+export function unconfirmedListHtml(limit = 50) {
+  const un = M.unconfirmedItems(S.state);
+  if (!un.length) return '';
+  return `<ul class="unconfirmed-list" data-testid="unconfirmed-list">${un.slice(0, limit).map((it) => `<li><button type="button" class="link" data-act="goto-item" data-key="${esc(it.key)}">${esc(it.sheet)} ${esc(it.cell)}　${esc(it.label)}</button>${it.optional ? '<span class="opt">任意</span>' : ''}</li>`).join('')}
+    ${un.length > limit ? `<li>ほか ${un.length - limit} 項目（シートのタブに件数を表示しています）</li>` : ''}</ul>`;
+}
+function unconfirmedHtml() {
+  const n = M.unconfirmedItems(S.state).length;
+  if (!n) return '';
+  const opened = S.state.inquiry.opened;
+  return `<section class="alert warn" data-testid="unconfirmed"><strong>担当未確認の項目が ${n}件 あります。</strong>
+    ${opened ? 'どの課の回答対象にもならず、確認用Excelにも書き込みません（原票のまま）。' : '受付を始める前に、担当課を割り当てるか、自課で回答するか、入力不要にしてください（任意項目も同じです）。'}
+    ${unconfirmedListHtml()}</section>`;
+}
+/** 旧形式から移行したときの案内（受付開始済みの照会で、空の担当を自課担当にした）。 */
+function migrationHtml() {
+  const m = S.state.ownerMigration;
+  if (!m?.keys?.length) return '';
+  return `<section class="alert warn" role="status" data-testid="owner-migration"><strong>担当の扱いを移行しました（旧バージョンの保存データ）。</strong>
+    旧バージョンでは、担当を割り当てていない項目を自課（${esc(M.deptName(M.COORDINATOR))}）が回答する扱いでした。受付開始済みだったため、その ${m.keys.length}項目を<strong>自課担当</strong>として移行しました（回答・提出値・差戻し・確定値はそのままです）。必要に応じて、担当を見直してください。
+    <div class="btn-row"><button type="button" data-act="dismiss-migration">確認した（この案内を閉じる）</button></div></section>`;
+}
+
 // ---- 受付開始後の変更 --------------------------------------------------------
 const refsText = (refs) => refs.map((r) => `${r.sheet} ${r.cell}「${r.label}」`).join('、');
 /** 変更1件で影響した課・項目と、再提出が必要になったか。 */
@@ -164,7 +195,7 @@ export function changeHtml(rec) {
     ].filter(Boolean);
     const state = d.before === d.after ? esc(`状態は変わりません（${d.after}）`) : `${esc(d.before)} → <b>${esc(d.after)}</b>`;
     return `<li><b>${esc(M.deptName(d.dept))}</b>：${esc(parts.join('／'))}<br><span class="${d.resubmit ? '' : 'muted'}">${d.resubmit ? '<b>再提出が必要</b>　' : ''}${state}</span></li>`;
-  }).join('')}</ul>`;
+  }).join('')}${rec.unconfirmed?.length ? `<li><b>担当未確認</b>：${esc(`${rec.unconfirmed.length}項目：${refsText(rec.unconfirmed)}`)}<br><span class="muted">どの課の回答対象にもならず、確認用Excelにも書き込みません</span></li>` : ''}</ul>`;
 }
 
 function changesHtml() {
@@ -178,14 +209,20 @@ function changesHtml() {
 function requestHtml() {
   const st = S.state;
   const items = M.itemList(st);
-  const un = items.filter((it) => !it.depts.length).length;
+  const un = M.unconfirmedItems(st).length;
+  const blockers = M.openBlockers(st);
   const rows = M.DEPTS.map((d) => {
     const mine = M.itemsOf(st, d.id);
     return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td class="num">${mine.length}</td><td class="num">${mine.filter((it) => it.optional).length}</td><td class="num">${mine.filter(M.isMulti).length}</td></tr>`;
   }).join('');
   return `<h2>依頼内容の確認</h2>
-  <table class="tbl narrow"><thead><tr><th>課</th><th>担当項目</th><th>うち任意</th><th>うち複数課項目</th></tr></thead><tbody>${rows}</tbody></table>
-  <p class="hint">入力セルは ${items.length} 個です。複数課項目は関係する課それぞれに数えています。${un ? `<br><strong>未割当ての ${un} 項目は、自課（${esc(M.deptName(M.COORDINATOR))}）が回答します。</strong>` : ''}</p>
+  <table class="tbl narrow" data-testid="request-counts"><thead><tr><th>課</th><th>担当項目</th><th>うち任意</th><th>うち複数課項目</th></tr></thead><tbody>${rows}
+    <tr class="${un ? 'has-caution' : ''}"><th scope="row">担当未確認</th><td class="num" data-testid="request-unconfirmed">${un}</td><td class="num">${M.unconfirmedItems(st).filter((it) => it.optional).length}</td><td class="num">－</td></tr></tbody></table>
+  <p class="hint">入力セルは ${items.length} 個です。複数課項目は関係する課それぞれに数えています。担当未確認の項目は、どの課にも依頼しません。</p>
+  ${migrationHtml()}
+  ${un ? `<section class="alert ${st.inquiry.opened ? 'warn' : 'error'}" data-testid="open-blockers"><strong>${st.inquiry.opened ? `担当未確認の項目が ${un}件 あります。` : '担当未確認の項目があるため、まだ受付を始められません。'}</strong>
+    ${st.inquiry.opened ? 'どの課の回答対象にもならず、確認用Excelにも書き込みません。' : '下の一覧から原票の該当セルを開き、担当課を割り当てるか、自課で回答するか、入力不要にしてください（任意項目も同じです）。'}
+    ${unconfirmedListHtml()}</section>` : ''}
   <label class="fld inline">庁内締切 <input type="date" id="deadline" value="${esc(st.inquiry.deadline)}"></label>
   ${st.inquiry.opened ? `
     <div class="alert ok" role="status">回答の受付を始めました。下の依頼文は、<strong>コピーの使い勝手を試すためのデモ専用</strong>です。</div>
@@ -195,7 +232,7 @@ function requestHtml() {
     <div class="btn-row"><button type="button" class="primary" data-act="copy" data-copy="request">依頼文をコピー</button>
       <button type="button" data-act="tab" data-tab="progress">進捗・集約へ →</button></div>
     <p class="hint">リンクは照会ごとに共通の1本です。開いた人が所属課を選ぶと、その課の項目だけが表示されます。このPoCでは、同じ端末・同じブラウザで開いたときだけ回答内容が見えます。</p>`
-    : '<div class="btn-row"><button type="button" class="primary" data-act="open">回答の受付を始める</button></div><p class="hint">受付を始めると、回答部署の画面で入力できるようになり、依頼文が表示されます。</p>'}`;
+    : `<div class="btn-row"><button type="button" class="primary" data-act="open"${blockers.length ? ' disabled' : ''}>回答の受付を始める</button>${blockers.length ? `<span class="hint">${esc(blockers.join('。'))}</span>` : ''}</div><p class="hint">受付を始めると、回答部署の画面で入力できるようになり、依頼文が表示されます。</p>`}`;
 }
 
 // ---- ③ 進捗・集約 ---------------------------------------------------------
@@ -217,7 +254,9 @@ function progressHtml() {
       <td>${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
         ${d.id === M.COORDINATOR && stt !== 'submitted' ? '<button type="button" data-act="goto-own">自課の回答を入力する</button>' : ''}</td></tr>`;
   }).join('');
+  const un = M.unconfirmedItems(st).length;
   return `<section><h2>進捗</h2>
+    ${un ? `<div class="alert warn" data-testid="progress-unconfirmed"><strong>担当未確認の項目が ${un}件 あります。</strong>どの課の回答・提出・集約の対象にもならず、確認用Excelにも書き込みません。${unconfirmedListHtml()}</div>` : ''}
     <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>入力済み（必須）</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出・追加回答待ち ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">催促対象の課はありません。</span>'}</div>
     ${changesHtml()}
@@ -271,6 +310,14 @@ function reviewHtml() {
   for (const it of M.itemList(st)) {
     const owners = M.ownersOf(it);
     const pos = `${esc(it.sheet)} ${esc(it.cell)}`;
+    if (M.isUnconfirmed(it)) {
+      if (f !== 'caution' && f !== 'all') continue;
+      rows.push(`<tr class="has-caution" data-unconfirmed="1"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
+        <td><span class="chip c-none">未確認</span></td><td class="ans"><span class="muted">回答の対象外</span></td>
+        <td class="caution">担当未確認：どの課にも依頼していないため、確認用Excelには書き込みません（原票のまま）
+          <div class="btn-row"><button type="button" data-act="goto-item" data-key="${esc(it.key)}">担当を決める</button></div></td></tr>`);
+      continue;
+    }
     if (M.isMulti(it)) {
       const fin = st.finals[it.key];
       const fs = M.finalStatus(st, it);

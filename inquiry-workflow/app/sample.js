@@ -1,8 +1,10 @@
 // デモ用のショートカット（架空の原票 genpyo.xlsx 専用）。
-// 設計資料 01 §1 の割当て例（9範囲）と、架空の回答例を流し込む。
+// 設計資料 01 §1 の割当て例（9範囲）に、自課（デジタル推進課）が回答する基本情報の1範囲を加えた10範囲と、架空の回答例を流し込む。
 import { COORDINATOR, assign, setOptional, setSummable, setAnswer, setNA, submit, itemsOf, keyOf, DEPTS } from './model.js';
 
 export const SAMPLE_ASSIGN = [
+  // 基本情報（団体コード・担当者など）は、とりまとめ部署である自課が回答する。担当未確認と区別するため明示的に割り当てる
+  { sheet: '基本情報', range: 'D4:D9', depts: [COORDINATOR] },
   { sheet: '取組状況', range: 'C5:D8', depts: ['shimin'] },
   { sheet: '取組状況', range: 'C9:D10', depts: ['zeimu'] },
   { sheet: '取組状況', range: 'C11:D13', depts: ['fukushi'] },

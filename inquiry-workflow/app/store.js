@@ -38,6 +38,9 @@ export function load() {
     if (st?.version !== 1) return false;
     st.submittedAnswers ??= {};
     st.changes ??= [];
+    // 旧形式（空の担当＝自課）なら移行する。受付開始済みは自課担当に、受付前は担当未確認のまま。移行したら保存し直す
+    S.ui.ownerMigrated = !(st.ownerModel >= M.OWNER_MODEL);
+    M.migrateOwners(st);
     S.state = st;
     S.layout = null;
     return true;

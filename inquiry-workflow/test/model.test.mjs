@@ -45,9 +45,10 @@ for (const id of FIXTURES) {
   test(`${id}: 割当て→回答→提出→差戻し→再提出→集約→出力まで通り、原票の様式を保つ`, () => {
     const { bytes, state } = fresh(id);
 
-    // 割当て：62項目を9回の一括割当て処理で（入力セル数と処理の回数は別。ログには両方を区別して書く）
-    assert.deepEqual(applySampleAssignment(state), { cells: 56, ranges: 9 });
-    assert.equal(state.counters.assignOps, 9);
+    // 割当て：62項目を10回の一括割当て処理で（自課の6項目も明示的に割り当てる。入力セル数と処理の回数は別。ログには両方を区別して書く）
+    assert.deepEqual(applySampleAssignment(state), { cells: 62, ranges: 10 });
+    assert.equal(state.counters.assignOps, 10);
+    assert.equal(M.unconfirmedItems(state).length, 0);
     const count = (d) => M.itemsOf(state, d).length;
     assert.deepEqual(['dx', 'shimin', 'zeimu', 'fukushi', 'kosodate', 'shisetsu'].map(count), [6, 10, 6, 15, 9, 21]);
     assert.equal(M.itemList(state).filter(M.isMulti).length, 2);
@@ -106,9 +107,10 @@ for (const id of FIXTURES) {
   });
 }
 
-test('未提出の課の回答は書き出さない。未割当ての項目は自課が回答する', () => {
+test('未提出の課の回答は書き出さない。割当て前の項目は担当未確認で、自課の担当にも含めない', () => {
   const { state } = fresh();
-  assert.equal(M.itemsOf(state, 'dx').length, 62, '割当て前はすべて自課');
+  assert.equal(M.itemsOf(state, 'dx').length, 0, '割当て前は自課の担当に含めない');
+  assert.equal(M.unconfirmedItems(state).length, 62);
   applySampleAssignment(state);
   applySampleAnswers(state, answers);
   const plan = M.outputPlan(state);
@@ -383,7 +385,7 @@ test('同一内容の再割当て・影響のない課は状態が変わらず�
   assert.deepEqual(statuses(), before);
   assert.equal(state.changes.length, changes, '変化がなければ記録しない');
 
-  // 市民課から外すだけ（自課へ）。市民課は提出済みのまま、残りの提出値をそのまま使う
+  // 市民課から外すだけ（担当未確認へ）。市民課は提出済みのまま、残りの提出値をそのまま使う
   M.assign(state, ['取組状況!C7'], []);
   assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
   assert.equal(writeOf(state, '取組状況!C5').value, 12);
@@ -646,4 +648,107 @@ test('合計の設定がない・取り消した項目の合計確定値は再�
   M.returnItem(state, sumKey, 'zeimu', '確認してください');
   assert.equal(M.finalStatus(state, sum), 'waiting');
   assert.equal(M.mergeSuggestion(state, sum), null);
+});
+
+// ---- 担当未確認と自課担当（#34） ------------------------------------------------
+test('新規の入力候補は担当未確認。自課担当は明示的に割り当て、未確認が残る間は受付を始めない', () => {
+  const { state } = fresh();
+  const all = Object.keys(state.items);
+  assert.ok(M.itemList(state).every((it) => M.ownerKind(it) === 'unconfirmed'));
+  assert.equal(M.openInquiry(state).ok, false);
+  assert.match(M.openBlockers(state)[0], /担当未確認の項目が 62 件/);
+  assert.equal(state.inquiry.opened, false);
+
+  M.assign(state, ['基本情報!D4', '基本情報!D5'], ['dx']);
+  assert.equal(M.ownerKind(state.items['基本情報!D4']), 'self');
+  assert.deepEqual(M.itemsOf(state, 'dx').map((it) => it.key), ['基本情報!D4', '基本情報!D5']);
+  M.assign(state, ['基本情報!D5'], []);
+  assert.equal(M.ownerKind(state.items['基本情報!D5']), 'unconfirmed', '自課担当と担当未確認への戻しは別の操作');
+  M.assign(state, ['取組状況!C16'], ['shimin', 'dx']);
+  assert.equal(M.ownerKind(state.items['取組状況!C16']), 'multi');
+  assert.ok(M.itemsOf(state, 'dx').some((it) => it.key === '取組状況!C16'), '自課を含む複数課項目は自課の担当にも数える');
+
+  // 手動で追加した入力セルも担当未確認。任意項目も担当を決める（不要なら入力不要）
+  applySampleAssignment(state);
+  assert.equal(M.openBlockers(state).length, 0);
+  M.setOptional(state, ['取組状況!D5'], true);
+  M.assign(state, ['取組状況!D5'], []);
+  assert.equal(M.openInquiry(state).ok, false, '任意項目でも担当未確認なら受付できない');
+  M.removeItems(state, ['取組状況!D5']);
+  M.addItem(state, { sheet: '取組状況', cell: 'E5', col: 5, row: 5, label: '追加', type: 'text' });
+  assert.equal(M.ownerKind(state.items['取組状況!E5']), 'unconfirmed');
+  assert.equal(M.openInquiry(state).ok, false);
+  M.assign(state, ['取組状況!E5'], ['dx']);
+  assert.equal(M.openInquiry(state).ok, true);
+  assert.equal(state.inquiry.opened, true);
+  assert.ok(all.length > 0);
+});
+
+test('受付開始後に担当未確認へ戻した項目は、回答・提出・集約・確認用Excelの対象にならず、再割当ては担当追加になる', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['dx', 'shimin', 'zeimu', 'fukushi', 'kosodate', 'shisetsu'], 1000);
+  M.setFinal(state, '取組状況!C16', '5', 'sum');
+  const single = '取組状況!C5';
+  const multi = '取組状況!C16';
+  M.assign(state, [single, multi], [], 2000);
+
+  // どの課の担当にもならない。提出済みの課は、担当が減っただけなので提出済みのまま
+  for (const d of M.DEPTS) assert.ok(!M.itemsOf(state, d.id).some((it) => [single, multi].includes(it.key)));
+  assert.deepEqual([M.deptStatus(state, 'shimin'), M.deptStatus(state, 'zeimu')], ['submitted', 'submitted']);
+  assert.deepEqual(state.changes.at(-1).unconfirmed.map((r) => r.cell), ['C5', 'C16']);
+  // 集約でも「担当なし＝全課提出済み」としない。Excelには書かず、理由を示す
+  assert.equal(M.allOwnersSubmitted(state, state.items[multi]), false);
+  assert.equal(M.mergeSuggestion(state, state.items[multi]), null);
+  assert.equal(M.setFinal(state, multi, '5').ok, false);
+  for (const key of [single, multi]) {
+    assert.equal(writeOf(state, key), undefined);
+    assert.match(pendingOf(state, key).why, /^担当未確認/);
+  }
+  assert.ok(!M.reminderText(state, 'u').text.includes('取組状況 C5'));
+
+  // 再び割り当てると担当の追加（#30）：以前の提出値は復活せず、追加回答待ち
+  M.assign(state, [single], ['shimin'], 3000);
+  assert.equal(M.deptStatus(state, 'shimin'), 'additional');
+  assert.equal(M.submittedAnswerOf(state, single, 'shimin'), undefined);
+  assert.equal(writeOf(state, single), undefined);
+  M.assign(state, [multi], ['shimin', 'zeimu'], 3000);
+  assert.notEqual(M.finalStatus(state, state.items[multi]), 'ok', '担当課の構成が変わった確定値はそのまま使わない');
+});
+
+test('旧形式の保存データ：受付開始済みは空の担当を自課担当に移行して回答・提出値を保ち、受付前は担当未確認のまま', () => {
+  // 旧形式で受付開始済み：空の担当（＝自課）に回答・提出値・差戻しがある
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['dx', 'shimin'], 1000);
+  const dxKeys = M.itemsOf(state, 'dx').map((it) => it.key);
+  const ret = M.returnItem(state, '基本情報!D5', 'dx', '確認してください', 1500);
+  const legacy = JSON.parse(JSON.stringify(state));
+  delete legacy.ownerModel;
+  delete legacy.ownerMigration;
+  for (const k of dxKeys) legacy.items[k].depts = [];
+  const before = { writes: M.outputPlan(state).writes, dx: M.submittedAnswerOf(state, '基本情報!D4', 'dx') };
+
+  const moved = M.migrateOwners(legacy);
+  assert.deepEqual(moved.sort(), [...dxKeys].sort());
+  assert.deepEqual(legacy.ownerMigration.keys.sort(), [...dxKeys].sort());
+  assert.ok(dxKeys.every((k) => M.ownerKind(legacy.items[k]) === 'self'));
+  assert.equal(M.deptStatus(legacy, 'dx'), 'returned');
+  assert.equal(legacy.returns.find((r) => r.id === ret.id).resolved, false, '差戻しを失わない');
+  assert.deepEqual(M.submittedAnswerOf(legacy, '基本情報!D4', 'dx'), before.dx);
+  assert.deepEqual(M.outputPlan(legacy).writes, before.writes);
+  assert.equal(M.itemsOf(legacy, 'shimin').length, 10, '他課への明示的な割当ては維持');
+  // 移行は1回だけ。新しい形式で担当未確認に戻した項目は、再読み込みで自課担当に変わらない
+  M.assign(legacy, ['基本情報!D9'], []);
+  const reloaded = JSON.parse(JSON.stringify(legacy));
+  assert.deepEqual(M.migrateOwners(reloaded), []);
+  assert.equal(M.ownerKind(reloaded.items['基本情報!D9']), 'unconfirmed');
+
+  // 旧形式で受付前：空の担当は担当未確認として扱う
+  const { state: draft } = fresh();
+  applySampleAssignment(draft);
+  for (const k of dxKeys) draft.items[k].depts = [];
+  delete draft.ownerModel;
+  assert.deepEqual(M.migrateOwners(draft), []);
+  assert.equal(draft.ownerModel, M.OWNER_MODEL);
+  assert.equal(M.unconfirmedItems(draft).length, 6);
+  assert.equal(M.openInquiry(draft).ok, false);
 });
