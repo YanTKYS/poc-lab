@@ -12,7 +12,7 @@ export const DEPTS = [
 ];
 export const deptName = (id) => DEPTS.find((d) => d.id === id)?.name ?? id;
 export const TYPE_LABEL = { text: '文章', number: '数値', percent: '％', date: '日付', choice: '選択' };
-export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', returned: '差戻し', resubmit: '再提出が必要' };
+export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', additional: '追加回答待ち', returned: '差戻し', resubmit: '再提出が必要' };
 
 export const keyOf = (sheet, cell) => `${sheet}!${cell}`;
 
@@ -27,6 +27,7 @@ export function newState() {
     returns: [], // 差戻しの記録
     finals: {}, // key → 複数課項目の確定値 { raw, na, by }
     edits: [], // とりまとめ部署が直接直した記録
+    changes: [], // 受付開始後の担当・入力対象・必須/任意の変更の記録（影響した課と項目）
     counters: { assignOps: 0 },
     log: [], // 操作の記録（評価用）
   };
@@ -59,29 +60,95 @@ export const isMulti = (item) => item.depts.length > 1;
 export const itemsOf = (state, dept) => itemList(state).filter((it) => ownersOf(it).includes(dept));
 
 // ---- 割当て ------------------------------------------------------------
+// 受付開始後に担当・入力対象・必須/任意を変えたときは、影響した課と項目を state.changes に記録する。
+// 課の状態（追加回答待ち等）はこの記録からではなく、提出値と現在の担当から deptStatus が判定する。
+const itemRef = (it) => ({ key: it.key, sheet: it.sheet, cell: it.cell, label: it.label });
+function ownership(state) {
+  const out = {};
+  for (const it of Object.values(state.items)) for (const d of ownersOf(it)) (out[d] ??= {})[it.key] = it.optional;
+  return out;
+}
+/**
+ * fn で行う変更の前後を比べ、受付開始後なら影響した課ごとに記録する。
+ * @returns {object|null} 記録（変化がない・受付前なら null）
+ */
+export function trackChanges(state, action, fn, now = Date.now()) {
+  if (!state.inquiry?.opened) { fn(); return null; }
+  const beforeOwn = ownership(state);
+  const beforeItems = { ...state.items };
+  const beforeStatus = Object.fromEntries(DEPTS.map((d) => [d.id, statusLabel(state, d.id)]));
+  fn();
+  const afterOwn = ownership(state);
+  const depts = [];
+  for (const { id } of DEPTS) {
+    const b = beforeOwn[id] ?? {};
+    const a = afterOwn[id] ?? {};
+    const added = Object.keys(a).filter((k) => !(k in b));
+    const removed = Object.keys(b).filter((k) => !(k in a));
+    const required = Object.keys(a).filter((k) => k in b && b[k] && !a[k]);
+    const optional = Object.keys(a).filter((k) => k in b && !b[k] && a[k]);
+    if (!added.length && !removed.length && !required.length && !optional.length) continue;
+    const refs = (keys, from) => keys.map((k) => itemRef(from[k])).sort((x, y) => x.sheet.localeCompare(y.sheet) || from[x.key].row - from[y.key].row || from[x.key].col - from[y.key].col);
+    depts.push({
+      dept: id,
+      added: refs(added, state.items), removed: refs(removed, beforeItems),
+      required: refs(required, state.items), optional: refs(optional, state.items),
+      before: beforeStatus[id], after: statusLabel(state, id),
+      resubmit: additionalItems(state, id).length > 0,
+    });
+  }
+  if (!depts.length) return null;
+  const rec = { at: now, action, depts };
+  (state.changes ??= []).push(rec);
+  if (state.changes.length > 200) state.changes.splice(0, state.changes.length - 200);
+  return rec;
+}
+
+/** 担当から外れた（または入力対象から除いた）項目の未解消の差戻しを、回答不要として解消扱いにする。記録は残す。 */
+function dropReturns(state, key, dept, why, now) {
+  for (const r of state.returns) {
+    if (r.resolved || r.key !== key || (dept && r.dept !== dept)) continue;
+    Object.assign(r, { resolved: true, resolvedAt: now, dropped: why, after: null });
+  }
+}
+
 /** 項目をまとめて課に割り当てる（1回の操作として数える）。depts が空なら未割当てに戻す。 */
-export function assign(state, keys, depts) {
+export function assign(state, keys, depts, now = Date.now()) {
   const hit = keys.filter((k) => state.items[k]);
   if (!hit.length) return 0;
-  for (const k of hit) {
-    const item = state.items[k];
-    const previous = ownersOf(item);
-    item.depts = [...new Set(depts)];
-    const current = ownersOf(item);
-    for (const dept of previous) {
-      if (!current.includes(dept)) delete state.submittedAnswers?.[dept]?.[k];
+  const label = depts.length ? depts.map(deptName).join('・') : '未割当て（自課）';
+  trackChanges(state, `割当て → ${label}`, () => {
+    for (const k of hit) {
+      const item = state.items[k];
+      const previous = ownersOf(item);
+      item.depts = [...new Set(depts)];
+      const current = ownersOf(item);
+      for (const dept of previous) {
+        if (current.includes(dept)) continue;
+        // 担当から外れた課の提出値は消す（再び割り当てても復活させない）
+        delete state.submittedAnswers?.[dept]?.[k];
+        dropReturns(state, k, dept, 'unassigned', now);
+      }
+      // 担当課の構成が変わった複数課項目の確定値は、確定し直すまで使わない
+      const same = previous.length === current.length && previous.every((d) => current.includes(d));
+      if (!same && state.finals[k]) state.finals[k].stale = true;
     }
-  }
+  }, now);
   state.counters.assignOps++;
   return hit.length;
 }
-export function removeItems(state, keys) {
-  for (const k of keys) {
-    delete state.items[k];
-    delete state.answers[k];
-    delete state.finals[k];
-    for (const submission of Object.values(state.submittedAnswers ?? {})) delete submission[k];
-  }
+export function removeItems(state, keys, now = Date.now()) {
+  const hit = keys.filter((k) => state.items[k]);
+  if (!hit.length) return;
+  trackChanges(state, `入力不要にする（${hit.length}セル）`, () => {
+    for (const k of hit) {
+      delete state.items[k];
+      delete state.answers[k];
+      delete state.finals[k];
+      for (const submission of Object.values(state.submittedAnswers ?? {})) delete submission[k];
+      dropReturns(state, k, null, 'removed', now);
+    }
+  }, now);
 }
 /**
  * 表示されているシート以外（非表示・存在しないシート）にある項目を、対象から外す。
@@ -98,8 +165,10 @@ export function removeItemsOutsideSheets(state, visibleSheetNames) {
   state.edits = state.edits.filter((e) => !gone.has(e.key));
   return keys.length;
 }
-export function setOptional(state, keys, optional) {
-  for (const k of keys) if (state.items[k]) state.items[k].optional = optional;
+export function setOptional(state, keys, optional, now = Date.now()) {
+  trackChanges(state, optional ? '任意項目にする' : '必須に戻す', () => {
+    for (const k of keys) if (state.items[k]) state.items[k].optional = optional;
+  }, now);
 }
 
 // ---- 回答 --------------------------------------------------------------
@@ -170,7 +239,9 @@ export function progress(state, dept) {
 }
 
 // ---- 差戻し ------------------------------------------------------------
-export const openReturns = (state, dept) => state.returns.filter((r) => !r.resolved && (!dept || r.dept === dept));
+// 担当でなくなった項目の差戻しは、記録が古い形式でも課の状態や提出を妨げない
+const stillOwned = (state, r) => !!state.items[r.key] && ownersOf(state.items[r.key]).includes(r.dept);
+export const openReturns = (state, dept) => state.returns.filter((r) => !r.resolved && (!dept || r.dept === dept) && stillOwned(state, r));
 const snapshot = (state, key, dept) => {
   const a = answerOf(state, key, dept);
   return a ? (a.na ? '（該当なし）' : a.raw) : '';
@@ -208,12 +279,35 @@ export function differsFromSubmitted(state, item, dept) {
     || (before.state === 'error' && submitted.raw !== draft.raw);
 }
 
+/**
+ * 提出済みの課で、いまの担当項目のうち有効な提出値がないもの。
+ * 提出後に新しく担当になった項目（任意でも確認が必要）と、任意から必須に変わって前回の提出が空欄だった項目。
+ * 旧形式（提出日時だけ）の課は needsResubmission で扱うので含めない。
+ */
+export function additionalItems(state, dept) {
+  const submission = state.submitted[dept] && state.submittedAnswers?.[dept];
+  if (!submission) return [];
+  return itemsOf(state, dept).filter((it) => {
+    const entry = submission[it.key];
+    if (!entry) return true;
+    return !it.optional && parseAnswer(it, entry.correction ?? entry.answer).state === 'empty';
+  });
+}
+
 export function deptStatus(state, dept) {
   if (openReturns(state, dept).length) return 'returned';
   if (needsResubmission(state, dept)) return 'resubmit';
-  if (state.submitted[dept]) return 'submitted';
+  if (state.submitted[dept]) return additionalItems(state, dept).length ? 'additional' : 'submitted';
   return itemsOf(state, dept).some((it) => parsed(state, it, dept).state !== 'empty') ? 'draft' : 'none';
 }
+/** 画面・連絡文に出す状態の名前。差戻しと追加回答が重なっていれば両方を示す。 */
+export function statusLabel(state, dept) {
+  const status = deptStatus(state, dept);
+  if (status === 'returned' && additionalItems(state, dept).length) return `${STATUS.returned}・${STATUS.additional}`;
+  return STATUS[status];
+}
+/** 前回の提出値を残したまま、再提出を待っている（差戻し・追加回答待ち・旧形式）。 */
+export const awaitingResubmission = (state, dept) => ['returned', 'additional', 'resubmit'].includes(deptStatus(state, dept));
 
 /** 提出できない理由の一覧（空なら提出できる）。 */
 export function submitBlockers(state, dept) {
@@ -300,6 +394,7 @@ export function finalStatus(state, item) {
   const f = state.finals[item.key];
   if (!f) return 'none';
   if (!allOwnersSubmitted(state, item)) return 'waiting';
+  if (f.stale) return 'stale';
   const owners = ownersOf(item);
   return owners.length === Object.keys(f.basis ?? {}).length
     && owners.every((d) => f.basis?.[d] === answerSig(submittedAnswerOf(state, item.key, d))) ? 'ok' : 'stale';
@@ -307,7 +402,7 @@ export function finalStatus(state, item) {
 export const FINAL_WHY = {
   none: '複数課の回答をまとめた確定値が未設定',
   waiting: '有効な提出値がない課、または差戻し中の課があるため、確定値を使えません',
-  stale: '確定した後に回答が変わったため、再確認・再確定が必要',
+  stale: '確定した後に回答または担当課の構成が変わったため、再確認・再確定が必要',
 };
 
 /** 確定値を記録する。担当課がすべて提出済みのときだけ確定できる。 */
@@ -347,7 +442,7 @@ export function outputPlan(state) {
       const submittedAnswer = submittedAnswerOf(state, it.key, d);
       if (submittedAnswer === undefined) {
         if (needsResubmission(state, d)) plan.pending.push({ item: it, why: `${deptName(d)}は前回提出値を確認できないため再提出が必要` });
-        else if (state.submitted[d]) plan.pending.push({ item: it, why: `${deptName(d)}のこの項目に有効な提出値がありません` });
+        else if (state.submitted[d]) plan.pending.push({ item: it, why: `追加回答待ち：${deptName(d)}に提出後に追加された項目のため、再提出まで原票を維持` });
         else if (it.optional && parsed(state, it, d).state === 'empty') plan.skippedOptional++;
         else plan.pending.push({ item: it, why: `${deptName(d)}が未提出` });
         continue;
@@ -355,11 +450,17 @@ export function outputPlan(state) {
       p = parseAnswer(it, submittedAnswer);
       const corrected = !!state.submittedAnswers[d][it.key].correction;
       source = deptName(d) + (corrected ? '（とりまとめ課修正）' : '');
-      if (deptStatus(state, d) === 'returned') {
+      if (awaitingResubmission(state, d)) {
+        const waiting = `再提出待ち（${statusLabel(state, d)}）`;
+        if (p.state === 'empty' && !it.optional) {
+          // 任意から必須に変わり、前回の提出が空欄だった項目
+          plan.pending.push({ item: it, why: `${waiting}：前回の提出が空欄（任意だった項目）のため、再提出まで原票を維持` });
+          continue;
+        }
         const adopted = p.state === 'empty' ? '前回提出が空欄のため原票を維持'
           : p.state === 'error' ? '前回提出値に入力規則上の誤りがあるため原票を維持'
             : corrected ? 'とりまとめ課の修正値を使用' : '前回提出値を使用';
-        const why = `再提出待ち：${adopted}${differsFromSubmitted(state, it, d) ? '（編集中の値と異なります）' : ''}`;
+        const why = `${waiting}：${adopted}${differsFromSubmitted(state, it, d) ? '（編集中の値と異なります）' : ''}`;
         source += `／${why}`;
         plan.cautions.push({ item: it, why });
       }
@@ -429,16 +530,20 @@ export function requestText(state, url) {
 
 export function reminderText(state, url) {
   // 差戻し中の課には差戻しの連絡文で知らせる。
-  const late = DEPTS.filter((d) => d.id !== COORDINATOR && itemsOf(state, d.id).length && ['none', 'draft', 'resubmit'].includes(deptStatus(state, d.id)));
+  const late = DEPTS.filter((d) => d.id !== COORDINATOR && itemsOf(state, d.id).length && ['none', 'draft', 'resubmit', 'additional'].includes(deptStatus(state, d.id)));
+  const addedNote = (id) => {
+    const added = additionalItems(state, id);
+    return added.length ? `　追加された項目 ${added.length}件：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : '';
+  };
   return {
     depts: late,
     text: [
       ...DEMO_NOTICE,
       `${late.map((d) => d.name).join('、')} 御中`,
       '',
-      `「${state.inquiry.title}」の回答がまだ提出されていません。`,
+      `「${state.inquiry.title}」の回答がまだ提出されていません（提出後に担当項目が追加された課を含みます）。`,
       `庁内締切：${fmtDate(state.inquiry.deadline)}`,
-      ...late.map((d) => `・${d.name}：${STATUS[deptStatus(state, d.id)]}（入力済み ${progress(state, d.id).done} / ${progress(state, d.id).required}）`),
+      ...late.map((d) => `・${d.name}：${statusLabel(state, d.id)}（入力済み ${progress(state, d.id).done} / ${progress(state, d.id).required}）${addedNote(d.id)}`),
       '',
       '下のリンクから回答・提出をお願いします。',
       url,
@@ -456,6 +561,8 @@ export function returnText(state, dept, url) {
     '',
     `「${state.inquiry.title}」の回答について、${recs.length}件の確認をお願いします。`,
     ...recs.map((r) => `・${state.items[r.key]?.label ?? r.key}：${r.reason}`),
+    ...(additionalItems(state, dept).length ? ['', `あわせて、提出後に追加された項目 ${additionalItems(state, dept).length}件の回答もお願いします。`,
+      ...additionalItems(state, dept).map((it) => `・${it.sheet} ${it.cell} ${it.label}`)] : []),
     '',
     '下のリンクを開くと、該当の項目が一番上に表示されます。修正のうえ再提出してください。',
     url,

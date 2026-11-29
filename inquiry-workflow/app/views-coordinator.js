@@ -2,7 +2,7 @@
 import { describeCell, refOf, colName, REASON_LABEL } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, layout, answerUrl, originalText } from './store.js';
-import { esc, fmtTime, statusBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer } from './ui.js';
+import { esc, fmtTime, deptBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer } from './ui.js';
 
 const TABS = [['assign', '① 割当て'], ['request', '② 依頼'], ['progress', '③ 進捗・集約'], ['output', '④ 確認用Excel（ドラフト）']];
 
@@ -91,6 +91,7 @@ function assignHtml() {
         <div><b>${unassigned.length}</b><span>未割当て（自課）</span></div>
         <div title="一括割当ての処理を行った回数（例：9範囲を割り当てれば9回）。クリックやドラッグの回数ではありません"><b data-testid="assign-ops">${st.counters.assignOps}</b><span>割当て処理（回）</span></div>
       </div>
+      ${S.ui.lastChange ? `<div class="alert ${S.ui.lastChange.depts.some((d) => d.resubmit) ? 'warn' : 'ok'}" role="status" data-testid="last-change"><strong>受付開始後の変更を記録しました</strong>${changeHtml(S.ui.lastChange)}</div>` : ''}
       <div id="sel-panel">${selPanelHtml()}</div>
       <details class="demo"><summary>デモ用ショートカット</summary>
         <p class="hint">架空の原票専用。設計資料の例どおり、9範囲を9回の操作として割り当てます。</p>
@@ -150,6 +151,29 @@ export function addSelectedAsInput() {
   return n;
 }
 
+// ---- 受付開始後の変更 --------------------------------------------------------
+const refsText = (refs) => refs.map((r) => `${r.sheet} ${r.cell}「${r.label}」`).join('、');
+/** 変更1件で影響した課・項目と、再提出が必要になったか。 */
+export function changeHtml(rec) {
+  return `<ul class="change-list">${rec.depts.map((d) => {
+    const parts = [
+      d.added.length && `追加 ${d.added.length}項目：${refsText(d.added)}`,
+      d.removed.length && `除外 ${d.removed.length}項目：${refsText(d.removed)}`,
+      d.required.length && `必須に変更 ${d.required.length}項目：${refsText(d.required)}`,
+      d.optional.length && `任意に変更 ${d.optional.length}項目：${refsText(d.optional)}`,
+    ].filter(Boolean);
+    const state = d.before === d.after ? esc(`状態は変わりません（${d.after}）`) : `${esc(d.before)} → <b>${esc(d.after)}</b>`;
+    return `<li><b>${esc(M.deptName(d.dept))}</b>：${esc(parts.join('／'))}<br><span class="${d.resubmit ? '' : 'muted'}">${d.resubmit ? '<b>再提出が必要</b>　' : ''}${state}</span></li>`;
+  }).join('')}</ul>`;
+}
+
+function changesHtml() {
+  const recs = (S.state.changes ?? []).slice(-5).reverse();
+  if (!recs.length) return '';
+  return `<details class="hist" data-testid="changes"${recs[0].depts.some((d) => d.resubmit) ? ' open' : ''}><summary>受付開始後の担当・入力対象の変更（直近 ${recs.length}件／全 ${S.state.changes.length}件）</summary>
+    ${recs.map((r) => `<p><b>${fmtTime(r.at)}</b> ${esc(r.action)}</p>${changeHtml(r)}`).join('')}</details>`;
+}
+
 // ---- ② 依頼 --------------------------------------------------------------
 function requestHtml() {
   const st = S.state;
@@ -183,9 +207,10 @@ function progressHtml() {
     const p = M.progress(st, d.id);
     const open = M.openReturns(st, d.id).length;
     const stt = M.deptStatus(st, d.id);
+    const added = M.additionalItems(st, d.id);
     const waiting = M.needsResubmission(st, d.id) ? '前回提出値を確認できないため再提出が必要'
-      : open ? '再提出待ち（単独担当項目は前回提出値を使用）' : '';
-    return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${statusBadge(stt)}${waiting ? `<div class="muted">${waiting}</div>` : ''}</td>
+      : open || added.length ? `再提出待ち（単独担当項目は前回提出値を使用${added.length ? `。提出後に追加された ${added.length}項目：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : ''}）` : '';
+    return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
       <td class="num">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
       <td>${fmtTime(st.submitted[d.id])}</td>
       <td>${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
@@ -193,7 +218,8 @@ function progressHtml() {
   }).join('');
   return `<section><h2>進捗</h2>
     <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>入力済み（必須）</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出 ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">催促対象の課はありません。</span>'}</div>
+    <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出・追加回答待ち ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">催促対象の課はありません。</span>'}</div>
+    ${changesHtml()}
     <p class="hint">催促文・差戻しの連絡文のコピーも<strong>デモ専用</strong>です（冒頭に「${esc(M.DEMO_HEADING)}」が付き、実際の連絡には使えません。別の端末とは共有されません）。提出されると、この表に自動で反映されます。</p>
     <details class="demo"><summary>デモ用ショートカット</summary>
       <p class="hint">架空の原票専用。まだ提出していない課に回答例を入力し、提出済みにします。</p>
@@ -208,16 +234,17 @@ function historyHtml(key, dept) {
   const eds = st.edits.filter((e) => e.key === key && (!dept || e.dept === dept));
   if (!recs.length && !eds.length) return '';
   return `<details class="hist"><summary>履歴 ${recs.length + eds.length}件</summary><ul>
-    ${recs.map((r) => `<li>${fmtTime(r.at)} 差戻し「${esc(r.reason)}」→ ${r.resolved ? `${fmtTime(r.resolvedAt)} 再提出で解消（${r.before === r.after ? `値は変更なし${r.reply ? `／返答「${esc(r.reply)}」` : ''}` : `${esc(r.before || '空欄')} → ${esc(r.after || '空欄')}`}）` : '未解消'}</li>`).join('')}
+    ${recs.map((r) => `<li>${fmtTime(r.at)} 差戻し「${esc(r.reason)}」→ ${r.dropped ? `${fmtTime(r.resolvedAt)} ${r.dropped === 'removed' ? '入力不要にしたため' : `${esc(M.deptName(r.dept))}の担当から外れたため`}回答不要（解消扱い）` : r.resolved ? `${fmtTime(r.resolvedAt)} 再提出で解消（${r.before === r.after ? `値は変更なし${r.reply ? `／返答「${esc(r.reply)}」` : ''}` : `${esc(r.before || '空欄')} → ${esc(r.after || '空欄')}`}）` : '未解消'}</li>`).join('')}
     ${eds.map((e) => `<li>${fmtTime(e.at)} とりまとめ課が修正（${esc(e.before || '空欄')} → ${esc(e.after || '空欄')}）</li>`).join('')}</ul></details>`;
 }
 
 function reviewAnswerHtml(st, it, dept) {
   const answer = M.submittedAnswerOf(st, it.key, dept);
   const draft = esc(answerText(st, it, dept)) || '空欄';
-  if (answer === undefined) return `<span class="muted">編集中（有効な提出値なし）：</span>${draft}`;
+  const added = M.additionalItems(st, dept).some((x) => x.key === it.key);
+  if (answer === undefined) return `<span class="muted">${added ? '提出後に追加・再提出待ち（編集中）' : '編集中（有効な提出値なし）'}：</span>${draft}`;
   const shown = esc(formatAnswer(it, answer)) || '空欄';
-  if (M.deptStatus(st, dept) !== 'returned') return shown;
+  if (!M.awaitingResubmission(st, dept)) return shown;
   const label = st.submittedAnswers[dept][it.key].correction ? '前回採用値（とりまとめ課修正）' : '前回提出値';
   const difference = M.differsFromSubmitted(st, it, dept)
     ? `<br><span class="muted">編集中（前回と異なる）：</span>${draft}` : '';
@@ -240,7 +267,7 @@ function reviewHtml() {
       const caution = {
         none: `確定値が未設定${waiting.length ? `（有効な提出値を待っています：${waiting.map(M.deptName).join('・')}）` : ''}`,
         waiting: `確定値はありますが、有効な提出値を待っているため書き出しません（${waiting.map(M.deptName).join('・')}）`,
-        stale: '確定した後に回答が変わりました。回答を見直して、確定し直してください（それまで書き出しません）',
+        stale: '確定した後に回答または担当課の構成が変わりました。回答を見直して、確定し直してください（それまで書き出しません）',
         ok: '',
       }[fs];
       if (f === 'caution' ? !caution : f !== 'all' && !owners.includes(f)) continue;
@@ -264,9 +291,12 @@ function reviewHtml() {
     const status = M.deptStatus(st, d);
     const hasAnswer = M.submittedAnswerOf(st, it.key, d) !== undefined;
     const notes = [];
+    const added = M.additionalItems(st, d).some((x) => x.key === it.key);
     if (M.needsResubmission(st, d)) notes.push('前回提出値を確認できないため再提出が必要');
-    else if (status === 'returned') notes.push('再提出待ち');
+    else if (added) notes.push(`提出後に追加された項目（${M.statusLabel(st, d)}。再提出まで書き出しません）`);
+    else if (M.awaitingResubmission(st, d)) notes.push(`再提出待ち（${M.statusLabel(st, d)}）`);
     if (open) notes.push(`差戻し中（未解消）：${open.reason}`);
+    else if (last?.dropped) notes.push('以前の差戻しは担当対象外になったため回答不要として解消');
     else if (last) notes.push(last.before === last.after ? `差戻しに返答あり：${last.reply}` : `差戻し後に修正あり（${last.before || '空欄'} → ${last.after || '空欄'}）`);
     else if (p.state === 'error') notes.push(`入力に誤り：${p.error}`);
     const caution = notes.join('／');

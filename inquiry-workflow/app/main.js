@@ -4,7 +4,7 @@ import { inspect, patch } from '../lib/xlsx-patch.js';
 import { verifyWriteBack } from '../lib/xlsx-verify.js';
 import * as M from './model.js';
 import { S, zip, load, save, reset, bytesToB64, sourceBytes, layout, answerUrl } from './store.js';
-import { esc, gridHtml, dialogHtml, savedText, statusBadge } from './ui.js';
+import { esc, gridHtml, dialogHtml, savedText, deptBadge } from './ui.js';
 import { coordinatorHtml, selPanelHtml, selectedKeys, addSelectedAsInput } from './views-coordinator.js';
 import { answerHtml, precheckHtml, printAnswersHtml } from './views-answer.js';
 import { applySampleAssignment, applySampleSubmissions } from './sample.js';
@@ -94,7 +94,7 @@ function register(bytes, name, title) {
   }
   M.registerSource(S.state, { title, sourceName: name, sourceB64: bytesToB64(bytes), descriptions: describeCandidates(L) });
   S.layout = L;
-  Object.assign(S.ui, { registerError: null, tab: 'assign', sheet: null, sel: null, output: null });
+  Object.assign(S.ui, { registerError: null, tab: 'assign', sheet: null, sel: null, output: null, lastChange: null });
   if (bad.length) toast(`扱えないシートがあります：${bad.join('、')}`);
   commit(`原票を登録（入力セル候補 ${Object.keys(S.state.items).length}、非表示シート ${L.hiddenSheets.length}）`);
 }
@@ -174,31 +174,52 @@ function selectByText(text) {
   setSel(c1, r1, c2, r2);
 }
 
+// ---- 受付開始後の変更の表示 ------------------------------------------------------
+/** 割当て等の操作を行い、受付開始後の変更として記録されたら、割当て画面に影響した課・項目を出す。 */
+function withChange(fn) {
+  const before = S.state.changes?.length ?? 0;
+  const result = fn();
+  S.ui.lastChange = (S.state.changes?.length ?? 0) > before ? S.state.changes.at(-1) : null;
+  return result;
+}
+function changeNote() {
+  const rec = S.ui.lastChange;
+  const re = rec?.depts.filter((d) => d.resubmit).map((d) => M.deptName(d.dept)) ?? [];
+  return re.length ? `。${re.join('・')}は追加回答待ち（再提出が必要）です` : '';
+}
+
 // ---- クリック操作 -----------------------------------------------------------
 const actions = {
   role: (el) => { S.ui.role = el.dataset.role; if (S.ui.role === 'coordinator') history.replaceState(null, '', location.pathname + location.search); render(); },
-  tab: (el) => { S.ui.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
+  tab: (el) => { S.ui.tab = el.dataset.tab; S.ui.lastChange = null; render(); window.scrollTo(0, 0); },
   'load-sample': () => loadSample(),
-  sheet: (el) => { S.ui.sheet = el.dataset.sheet; S.ui.sel = null; render(); },
+  sheet: (el) => { S.ui.sheet = el.dataset.sheet; S.ui.sel = null; S.ui.lastChange = null; render(); },
   'select-range': () => selectByText(document.getElementById('range-input').value),
   assign: (el) => {
     const keys = selectedKeys();
     const depts = el.dataset.dept ? [el.dataset.dept] : [];
-    const n = M.assign(S.state, keys, depts);
+    const n = withChange(() => M.assign(S.state, keys, depts));
     S.ui.sel = null;
     commit(`割当て ${n}項目 → ${depts.length ? M.deptName(depts[0]) : '未割当て'}`);
-    toast(`${n}項目を${depts.length ? `${M.deptName(depts[0])}に割り当てました` : '未割当て（自課）に戻しました'}`);
+    toast(`${n}項目を${depts.length ? `${M.deptName(depts[0])}に割り当てました` : '未割当て（自課）に戻しました'}${changeNote()}`);
   },
   'assign-multi': () => {
     const depts = [...app.querySelectorAll('input[name=multi]:checked')].map((x) => x.value);
     if (depts.length < 2) return toast('2つ以上の課を選んでください');
-    const n = M.assign(S.state, selectedKeys(), depts);
+    const n = withChange(() => M.assign(S.state, selectedKeys(), depts));
     S.ui.sel = null;
     commit(`割当て ${n}項目 → 複数課（${depts.map(M.deptName).join('・')}）`);
   },
-  optional: (el) => { M.setOptional(S.state, selectedKeys(), el.dataset.v === '1'); commit(el.dataset.v === '1' ? '任意項目にする' : '必須に戻す'); },
-  'remove-input': () => { const k = selectedKeys(); M.removeItems(S.state, k); commit(`入力不要にする ${k.length}セル`); },
-  'add-input': () => { const n = addSelectedAsInput(); commit(`入力セルにする ${n}セル`); },
+  optional: (el) => { withChange(() => M.setOptional(S.state, selectedKeys(), el.dataset.v === '1')); commit(el.dataset.v === '1' ? '任意項目にする' : '必須に戻す'); },
+  'remove-input': () => { const k = selectedKeys(); withChange(() => M.removeItems(S.state, k)); commit(`入力不要にする ${k.length}セル`); },
+  'add-input': () => {
+    const n = withChange(() => {
+      let added = 0;
+      M.trackChanges(S.state, '入力セルにする', () => { added = addSelectedAsInput(); });
+      return added;
+    });
+    commit(`入力セルにする ${n}セル`);
+  },
   'sample-assign': () => {
     // 戻り値は「設定した入力セル数」と「一括割当ての処理（範囲）の数」。どちらも人の操作回数ではない
     const { cells, ranges } = applySampleAssignment(S.state);
@@ -293,7 +314,7 @@ const actions = {
   focus: (el) => { closeDialog(); S.ui.onlyMissing = false; S.ui.focusKey = el.dataset.item; render(); },
   submit: () => {
     const returned = M.openReturns(S.state, S.ui.dept).length > 0;
-    const re = returned || M.needsResubmission(S.state, S.ui.dept);
+    const re = M.awaitingResubmission(S.state, S.ui.dept);
     const r = M.submit(S.state, S.ui.dept);
     closeDialog();
     if (!r.ok) return toast(r.blockers.join('。'));
@@ -346,7 +367,7 @@ function refreshField(key) {
   if (dc) dc.textContent = M.progress(S.state, dept).done;
   const badge = app.querySelector('.ans-head .badge');
   const status = M.deptStatus(S.state, dept);
-  if (badge && !badge.classList.contains(`st-${status}`)) badge.outerHTML = statusBadge(status);
+  if (badge && !badge.classList.contains(`st-${status}`)) badge.outerHTML = deptBadge(S.state, dept);
 }
 const NA_WORDS = new Set(['-', '－', 'ー', '―', '該当なし']);
 function setFromInput(el) {

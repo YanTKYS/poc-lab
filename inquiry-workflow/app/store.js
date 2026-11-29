@@ -26,6 +26,7 @@ export const S = {
     output: null, // 直近の出力結果
     savedAt: null, // 最後に保存できた時刻（失敗したときは更新しない）
     saveError: false, // 直近の保存に失敗したか
+    lastChange: null, // 直近の受付開始後の変更（割当て画面に表示。保存しない）
   },
 };
 
@@ -36,6 +37,7 @@ export function load() {
     const st = JSON.parse(raw);
     if (st?.version !== 1) return false;
     st.submittedAnswers ??= {};
+    st.changes ??= [];
     S.state = st;
     S.layout = null;
     return true;
@@ -61,7 +63,7 @@ export function save() {
 export function reset() {
   S.state = M.newState();
   S.layout = null;
-  Object.assign(S.ui, { tab: 'assign', sheet: null, sel: null, dept: null, output: null, focusKey: null, saveError: false });
+  Object.assign(S.ui, { tab: 'assign', sheet: null, sel: null, dept: null, output: null, focusKey: null, saveError: false, lastChange: null });
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* 何もしない */ }
 }
 

@@ -18,6 +18,11 @@ export const fmtDeadline = (iso) => {
   return `${d.getMonth() + 1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}） ${rest}`;
 };
 export const statusBadge = (st) => `<span class="badge st-${st}">${M.STATUS[st]}</span>`;
+/** 課の状態のバッジ。差戻しと追加回答待ちが重なっていれば両方を示す（判定は業務モデルの statusLabel）。 */
+export const deptBadge = (state, dept) => `<span class="badge st-${M.deptStatus(state, dept)}">${esc(M.statusLabel(state, dept))}</span>`;
+
+/** 項目の位置と見出し（「取組状況 C9 問4 …」）。 */
+export const itemPlace = (it) => `${it.sheet} ${it.cell}　${it.label}`;
 
 /** 項目を担当課の短い名前で表す（色だけに頼らない）。 */
 export function ownerChip(item) {

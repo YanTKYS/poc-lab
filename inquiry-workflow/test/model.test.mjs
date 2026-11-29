@@ -294,9 +294,9 @@ test('担当変更・入力対象除外・原票再登録で不要な提出値�
   const planForKey = () => M.outputPlan(state).pending.find((p) => p.item.key === key);
   M.assign(state, [key], ['zeimu']);
   assert.equal(M.submittedAnswerOf(state, key, 'shimin'), undefined);
-  assert.match(planForKey().why, /有効な提出値がありません/);
+  assert.match(planForKey().why, /追加回答待ち/);
   M.assign(state, [key], ['shimin']);
-  assert.match(planForKey().why, /有効な提出値がありません/);
+  assert.match(planForKey().why, /追加回答待ち/);
   assert.equal(M.submit(state, 'shimin').ok, true);
   M.removeItems(state, [key]);
   assert.equal(M.submittedAnswerOf(state, key, 'shimin'), undefined);
@@ -304,4 +304,207 @@ test('担当変更・入力対象除外・原票再登録で不要な提出値�
   assert.equal(M.submittedAnswerOf(state, '施設別実績!C5', 'shisetsu'), undefined);
   M.registerSource(state, { title: '次の照会', sourceName: 'genpyo.xlsx', sourceB64: '', descriptions: describeCandidates(layout) });
   assert.deepEqual(state.submittedAnswers, {});
+});
+
+// ---- 受付開始後の担当変更（#30） ------------------------------------------------
+function opened() {
+  const ctx = fresh();
+  applySampleAssignment(ctx.state);
+  ctx.state.inquiry.opened = true;
+  return ctx;
+}
+const writeOf = (state, key) => M.outputPlan(state).writes.find((w) => M.keyOf(w.sheet, w.cell) === key);
+const pendingOf = (state, key) => M.outputPlan(state).pending.find((p) => p.item.key === key);
+
+test('提出済みの課に必須項目を追加すると追加回答待ちになり、取消しなしで回答・再提出できる', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['dx', 'shimin'], 1000);
+  const added = '基本情報!D4';
+  assert.deepEqual([M.progress(state, 'shimin').done, M.progress(state, 'shimin').required], [6, 6]);
+  const dxBefore = M.deptStatus(state, 'dx');
+  M.assign(state, [added], ['shimin'], 2000);
+
+  // 進捗は「追加回答待ち・必須6/7」。既存の回答・前回提出値・最終提出日時は残る
+  assert.equal(M.deptStatus(state, 'shimin'), 'additional');
+  assert.equal(M.statusLabel(state, 'shimin'), '追加回答待ち');
+  assert.deepEqual([M.progress(state, 'shimin').done, M.progress(state, 'shimin').required], [6, 7]);
+  assert.deepEqual(M.additionalItems(state, 'shimin').map((it) => it.key), [added]);
+  assert.equal(state.submitted.shimin, 1000);
+  assert.equal(M.submittedAnswerOf(state, '取組状況!C5', 'shimin').raw, '12');
+  assert.equal(M.deptStatus(state, 'dx'), dxBefore, '担当が減っただけの課は状態が変わらない');
+
+  // 変更の記録：影響した課・項目・再提出が必要な課が分かる
+  const rec = state.changes.at(-1);
+  const byDept = Object.fromEntries(rec.depts.map((d) => [d.dept, d]));
+  assert.deepEqual(Object.keys(byDept).sort(), ['dx', 'shimin']);
+  assert.deepEqual(byDept.shimin.added.map((r) => [r.sheet, r.cell]), [['基本情報', 'D4']]);
+  assert.deepEqual([byDept.shimin.before, byDept.shimin.after, byDept.shimin.resubmit], ['提出済み', '追加回答待ち', true]);
+  assert.deepEqual([byDept.dx.removed.map((r) => r.cell), byDept.dx.resubmit, byDept.dx.after], [['D4'], false, '提出済み']);
+
+  // 確認用Excel：既存項目は前回提出値（注意付き）、追加項目は再提出まで書かない。直接修正もできない
+  assert.equal(writeOf(state, '取組状況!C5').value, 12);
+  assert.match(M.outputPlan(state).cautions.find((c) => c.item.key === '取組状況!C5').why, /再提出待ち（追加回答待ち）：前回提出値を使用/);
+  assert.match(pendingOf(state, added).why, /追加回答待ち/);
+  assert.equal(M.coordinatorEdit(state, '取組状況!C5', 'shimin', '99').ok, false);
+  M.setAnswer(state, added, 'shimin', '999999');
+  M.setAnswer(state, '取組状況!C5', 'shimin', '13');
+  const reloaded = JSON.parse(JSON.stringify(state));
+  for (const st of [state, reloaded]) {
+    assert.equal(M.deptStatus(st, 'shimin'), 'additional');
+    assert.equal(writeOf(st, added), undefined, '追加項目の下書きは出力しない');
+    assert.equal(writeOf(st, '取組状況!C5').value, 12, '既存項目の修正も再提出までは下書き');
+    assert.match(M.outputPlan(st).cautions.find((c) => c.item.key === '取組状況!C5').why, /編集中の値と異なります/);
+  }
+
+  // 未入力が残る間は再提出できない。再提出すると7/7の提出済みに戻る
+  M.setAnswer(reloaded, added, 'shimin', '');
+  assert.equal(M.submit(reloaded, 'shimin', 3000).ok, false);
+  M.setAnswer(reloaded, added, 'shimin', '012345');
+  assert.equal(M.submit(reloaded, 'shimin', 3000).ok, true);
+  assert.equal(M.deptStatus(reloaded, 'shimin'), 'submitted');
+  assert.deepEqual([M.progress(reloaded, 'shimin').done, M.progress(reloaded, 'shimin').required], [7, 7]);
+  assert.equal(writeOf(reloaded, added).value, '012345');
+  assert.equal(writeOf(reloaded, '取組状況!C5').value, 13);
+});
+
+test('同一内容の再割当て・影響のない課は状態が変わらず、担当が減っただけなら追加回答を求めない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin', 'zeimu'], 1000);
+  const statuses = () => M.DEPTS.map((d) => M.deptStatus(state, d.id));
+  const before = statuses();
+  const changes = state.changes.length;
+  M.assign(state, ['取組状況!C5', '取組状況!C6'], ['shimin']);
+  M.assign(state, ['取組状況!C16'], ['zeimu', 'shimin']);
+  assert.deepEqual(statuses(), before);
+  assert.equal(state.changes.length, changes, '変化がなければ記録しない');
+
+  // 市民課から外すだけ（自課へ）。市民課は提出済みのまま、残りの提出値をそのまま使う
+  M.assign(state, ['取組状況!C7'], []);
+  assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
+  assert.equal(writeOf(state, '取組状況!C5').value, 12);
+  assert.equal(state.changes.at(-1).depts.find((d) => d.dept === 'shimin').resubmit, false);
+  // 必須→任意も追加回答を求めない
+  M.setOptional(state, ['取組状況!C6'], true);
+  assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
+});
+
+test('別課への移管・再割当てで旧担当課の回答や以前の提出値を流用しない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin', 'zeimu'], 1000);
+  const key = '取組状況!C5';
+  M.assign(state, [key], ['zeimu']);
+  assert.deepEqual([M.deptStatus(state, 'shimin'), M.deptStatus(state, 'zeimu')], ['submitted', 'additional']);
+  assert.equal(M.answerOf(state, key, 'zeimu'), null, '市民課の回答を税務課の回答にしない');
+  assert.equal(writeOf(state, key), undefined);
+  assert.match(pendingOf(state, key).why, /追加回答待ち：税務課/);
+  // 市民課に戻しても、以前の提出値は復活しない
+  M.assign(state, [key], ['shimin']);
+  assert.deepEqual([M.deptStatus(state, 'shimin'), M.deptStatus(state, 'zeimu')], ['additional', 'submitted']);
+  assert.equal(M.submittedAnswerOf(state, key, 'shimin'), undefined);
+  assert.equal(writeOf(state, key), undefined);
+  assert.equal(M.submit(state, 'shimin').ok, true);
+  assert.equal(writeOf(state, key).value, 12);
+});
+
+test('複数課項目の担当課構成が変わったら、全担当課の有効な提出値と確定し直しがそろうまで書き出さない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['dx', 'shimin', 'zeimu', 'fukushi', 'kosodate', 'shisetsu'], 1000);
+  const key = '取組状況!C16';
+  const item = state.items[key];
+  M.setFinal(state, key, '5');
+  assert.equal(M.finalStatus(state, item), 'ok');
+  M.assign(state, [key], ['shimin', 'zeimu', 'fukushi']);
+  assert.equal(M.deptStatus(state, 'fukushi'), 'additional');
+  assert.equal(M.finalStatus(state, item), 'waiting');
+  assert.equal(writeOf(state, key), undefined);
+  M.setAnswer(state, key, 'fukushi', '1');
+  assert.equal(M.submit(state, 'fukushi').ok, true);
+  assert.equal(M.finalStatus(state, item), 'stale', '担当課の構成が変わった確定値は、そのまま使わない');
+  assert.equal(writeOf(state, key), undefined);
+  // 元の2課に戻しても、古い確定値は無条件には使わない
+  M.assign(state, [key], ['shimin', 'zeimu']);
+  assert.equal(M.finalStatus(state, item), 'stale');
+  assert.equal(M.setFinal(state, key, '5').ok, true);
+  assert.equal(writeOf(state, key).value, 5);
+  // 単独担当にしたら、その課の提出値を使う（確定値ではない）。外れた税務課の提出値は消える
+  M.assign(state, [key], ['shimin']);
+  assert.equal(writeOf(state, key).value, 3);
+  assert.equal(M.submittedAnswerOf(state, key, 'zeimu'), undefined);
+});
+
+test('任意から必須への変更・任意項目の追加は回答が必要な状態に戻し、出力は原票を維持する', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin'], 1000);
+  const optionalKey = '取組状況!D7';
+  assert.equal(M.parsed(state, state.items[optionalKey], 'shimin').state, 'empty');
+  M.setOptional(state, [optionalKey], false);
+  assert.equal(M.deptStatus(state, 'shimin'), 'additional');
+  assert.deepEqual(M.additionalItems(state, 'shimin').map((it) => it.key), [optionalKey]);
+  assert.deepEqual(state.changes.at(-1).depts[0].required.map((r) => r.cell), ['D7']);
+  assert.match(pendingOf(state, optionalKey).why, /前回の提出が空欄/);
+  assert.equal(M.submit(state, 'shimin').ok, false);
+  M.setAnswer(state, optionalKey, 'shimin', '補足です');
+  assert.equal(M.submit(state, 'shimin').ok, true);
+  assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
+
+  // 追加した項目が任意でも、回答者による確認・再提出が必要。空欄のまま再提出できる
+  M.assign(state, ['取組状況!D9'], ['shimin']);
+  assert.equal(M.deptStatus(state, 'shimin'), 'additional');
+  assert.equal(M.submit(state, 'shimin').ok, true);
+  assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
+});
+
+test('差戻し中の追加は差戻しを失わず、担当対象外になった差戻しは回答不要として解消し再提出を妨げない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin', 'zeimu'], 1000);
+  const kept = M.returnItem(state, '取組状況!C6', 'shimin', '確認してください', 2000);
+  const moved = M.returnItem(state, '取組状況!C7', 'shimin', 'こちらも確認してください', 2000);
+  M.assign(state, ['基本情報!D4'], ['shimin'], 3000);
+  assert.equal(M.deptStatus(state, 'shimin'), 'returned');
+  assert.equal(M.statusLabel(state, 'shimin'), '差戻し・追加回答待ち');
+  assert.match(M.outputPlan(state).cautions.find((c) => c.item.key === '取組状況!C5').why, /再提出待ち（差戻し・追加回答待ち）/);
+  assert.match(M.returnText(state, 'shimin', 'u'), /提出後に追加された項目 1件[\s\S]*基本情報 D4/);
+
+  // C7 を税務課へ移す → 市民課への C7 の差戻しは回答不要として解消（記録は区別して残る）
+  M.assign(state, ['取組状況!C7'], ['zeimu'], 4000);
+  assert.deepEqual([moved.resolved, moved.dropped, moved.resolvedAt], [true, 'unassigned', 4000]);
+  assert.equal(kept.resolved, false);
+  assert.deepEqual(M.openReturns(state, 'shimin').map((r) => r.id), [kept.id]);
+  M.setAnswer(state, '基本情報!D4', 'shimin', '012345');
+  assert.equal(M.submit(state, 'shimin').ok, false, '未対応の差戻しが残る間は提出できない');
+  M.replyReturn(state, kept.id, '正しいです');
+  assert.equal(M.submit(state, 'shimin', 5000).ok, true);
+  assert.equal(M.deptStatus(state, 'shimin'), 'submitted');
+  assert.equal(kept.resolvedAt, 5000);
+  assert.equal(moved.resolvedAt, 4000, '回答不要として解消した記録は上書きしない');
+
+  // 入力不要にした項目の差戻しも同じ。旧形式の記録（解消されていない差戻し）でも状態を妨げない
+  const removed = M.returnItem(state, '取組状況!C8', 'shimin', '確認', 6000);
+  M.removeItems(state, ['取組状況!C8'], 7000);
+  assert.deepEqual([removed.resolved, removed.dropped], [true, 'removed']);
+  const legacy = M.returnItem(state, '取組状況!C5', 'shimin', '確認', 8000);
+  state.items['取組状況!C5'].depts = ['zeimu'];
+  assert.equal(legacy.resolved, false);
+  assert.equal(M.openReturns(state, 'shimin').length, 0);
+  assert.notEqual(M.deptStatus(state, 'shimin'), 'returned');
+});
+
+test('旧保存形式（提出日時だけ）の再提出要求は、追加回答待ちより優先して維持する', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin'], 1000);
+  delete state.submittedAnswers;
+  M.assign(state, ['基本情報!D4'], ['shimin']);
+  assert.equal(M.deptStatus(state, 'shimin'), 'resubmit');
+  assert.deepEqual(M.additionalItems(state, 'shimin'), []);
+  assert.match(pendingOf(state, '取組状況!C5').why, /再提出が必要/);
+});
+
+test('催促文は追加回答待ちの課と追加された項目を含む', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shimin', 'zeimu'], 1000);
+  M.assign(state, ['基本情報!D4'], ['shimin']);
+  const rem = M.reminderText(state, 'u');
+  assert.ok(rem.depts.some((d) => d.id === 'shimin'));
+  assert.ok(!rem.depts.some((d) => d.id === 'zeimu'));
+  assert.match(rem.text, /・市民課：追加回答待ち（入力済み 6 \/ 7）　追加された項目 1件：基本情報 D4/);
 });

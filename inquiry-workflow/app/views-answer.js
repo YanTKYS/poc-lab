@@ -2,7 +2,7 @@
 import { colName } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, originalText } from './store.js';
-import { esc, fmtTime, fmtDeadline, statusBadge, answerText, savedText } from './ui.js';
+import { esc, fmtTime, fmtDeadline, deptBadge, answerText, savedText, itemPlace } from './ui.js';
 
 export function answerHtml() {
   const st = S.state;
@@ -20,7 +20,7 @@ function pickDeptHtml() {
   <p>所属課を選んでください。選んだ課の項目だけが表示されます。</p>
   <p class="hint">本番では職員の所属から自動で判定する想定です。このPoCには認証がないため、課を選びます。</p>
   <ul class="dept-pick">${list.map((d) => `<li><button type="button" data-act="pick-dept" data-dept="${d.id}">
-    <b>${esc(d.name)}</b><span>${M.itemsOf(st, d.id).length}項目</span>${statusBadge(M.deptStatus(st, d.id))}</button></li>`).join('')}</ul>`;
+    <b>${esc(d.name)}</b><span>${M.itemsOf(st, d.id).length}項目</span>${deptBadge(st, d.id)}</button></li>`).join('')}</ul>`;
 }
 
 /** 自課の項目を、シートごとに「設問（行ごと）」か「表（数値の表）」にまとめる。 */
@@ -55,7 +55,9 @@ const markOf = (st, it, dept) => {
   return it.optional ? '<span class="mark opt">任意</span>' : '<span class="mark todo">● 未入力</span>';
 };
 
-function fieldHtml(st, it, dept, { locked, label }) {
+const ADDED_MARK = '<span class="added-mark">追加</span>';
+
+function fieldHtml(st, it, dept, { locked, label, added }) {
   const a = M.answerOf(st, it.key, dept);
   const p = M.parsed(st, it, dept);
   const na = !!a?.na;
@@ -77,7 +79,7 @@ function fieldHtml(st, it, dept, { locked, label }) {
   const orig = originalText(it);
   const origRef = orig ? `<p class="orig-ref" data-testid="orig-ref"><span class="orig-label">原票の記入例／既存値</span><span class="orig-val">${esc(orig)}</span><small>入力欄には入っていません。回答しなければ、原票のままです</small></p>` : '';
   return `<div class="field" data-field="${esc(it.key)}">
-    <label for="${id}">${esc(label)}${it.optional ? '<span class="opt">任意</span>' : ''}<span class="tlabel">${M.TYPE_LABEL[it.type]}</span></label>
+    <label for="${id}">${esc(label)}${it.optional ? '<span class="opt">任意</span>' : ''}<span class="tlabel">${M.TYPE_LABEL[it.type]}</span>${added ? ADDED_MARK : ''}</label>
     ${origRef}
     ${input}
     <div class="field-foot">
@@ -89,7 +91,7 @@ function fieldHtml(st, it, dept, { locked, label }) {
   </div>`;
 }
 
-function questionHtml(st, q, dept, locked, returnedKeys) {
+function questionHtml(st, q, dept, locked, returnedKeys, addedKeys) {
   const first = q.items[0];
   const title = first.rowLabel || first.label;
   const multi = q.items.some(M.isMulti);
@@ -100,11 +102,11 @@ function questionHtml(st, q, dept, locked, returnedKeys) {
     ${multi ? '<p class="note multi">※ 複数課で回答する項目です。とりまとめ課が各課の回答をまとめます。</p>' : ''}
     ${q.items.map((it) => (returnedKeys.has(it.key)
     ? `<p class="note returned-note">「${esc(it.colLabel || '回答')}」は差戻し中です。上の「差戻し」で修正してください。</p>`
-    : fieldHtml(st, it, dept, { locked, label: it.colLabel && it.colLabel !== title ? it.colLabel : '回答' }))).join('')}
+    : fieldHtml(st, it, dept, { locked, label: it.colLabel && it.colLabel !== title ? it.colLabel : '回答', added: addedKeys.has(it.key) }))).join('')}
   </article>`;
 }
 
-function tableHtml(st, g, dept, locked, returnedKeys) {
+function tableHtml(st, g, dept, locked, returnedKeys, addedKeys) {
   let hasOrig = false;
   const byPos = new Map(g.list.map((it) => [`${it.row}:${it.col}`, it]));
   const head = g.cols.map((c) => {
@@ -120,10 +122,11 @@ function tableHtml(st, g, dept, locked, returnedKeys) {
       const p = M.parsed(st, it, dept);
       const shown = a?.na ? '-' : a?.raw ?? '';
       const ret = returnedKeys.has(it.key);
-      const lbl = `${it.rowLabel} ${it.colLabel}`;
+      const added = addedKeys.has(it.key);
+      const lbl = `${it.rowLabel} ${it.colLabel}${added ? '（追加された項目）' : ''}`;
       const orig = originalText(it);
       if (orig) hasOrig = true;
-      return `<td class="${p.state === 'error' ? 'err' : ''}${ret ? ' returned' : ''}"><input type="text" inputmode="decimal" data-key="${esc(it.key)}" data-table="1" data-r="${g.rows.indexOf(r)}" data-c="${g.cols.indexOf(c)}"
+      return `<td class="${p.state === 'error' ? 'err' : ''}${ret ? ' returned' : ''}${added ? ' added' : ''}"><input type="text" inputmode="decimal" data-key="${esc(it.key)}" data-table="1" data-r="${g.rows.indexOf(r)}" data-c="${g.cols.indexOf(c)}"
         aria-label="${esc(lbl)}" value="${esc(shown)}"${orig ? ` placeholder="${esc(orig)}"` : ''}${p.state === 'error' ? ' aria-invalid="true"' : ''}${locked || ret ? ' disabled' : ''} title="${esc(ret ? '差戻し中：上の欄で修正してください' : p.state === 'error' ? p.error : `${it.sheet} ${it.cell}${orig ? `／原票の記入例・既存値：${orig}` : ''}`)}">${it.type === 'percent' ? '<span class="unit">％</span>' : ''}</td>`;
     }).join('');
     return `<tr><th scope="row">${esc(rowItem?.rowLabel || r)}</th>${cells}</tr>`;
@@ -131,6 +134,16 @@ function tableHtml(st, g, dept, locked, returnedKeys) {
   return `<div class="tbl-in-wrap"><table class="tbl tbl-in" data-sheet="${esc(g.sheet)}"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
   <p class="hint">表の欄はExcelと同じように扱えます：Excelの範囲をコピーして左上の欄に貼り付けると、まとめて入ります。Enterで下の欄へ移ります。該当がない欄は「-」と入力してください。</p>
   ${hasOrig ? '<p class="hint" data-testid="orig-hint">欄の中の<span class="orig-ph">薄い文字</span>は、原票に元からある記入例・既存値です（入力済みではありません。回答しなければ、原票のままです）。</p>' : ''}`;
+}
+
+/** 提出後に追加された項目（追加回答待ち）の案内。既存の回答はそのまま残っている。 */
+function additionalHtml(st, dept, added) {
+  if (!added.length) return '';
+  return `<section class="alert warn" role="status" data-testid="additional">
+    <strong>提出後に、担当の項目が ${added.length}件 追加されました（前回提出 ${fmtTime(st.submitted[dept])}）。</strong>
+    追加された項目に回答して、再提出してください。提出を取り消す必要はありません。すでに入力した回答はそのまま残っており、入力し直す必要はありません。
+    <ul class="jump">${added.map((it) => `<li><button type="button" class="link" data-act="focus" data-item="${esc(it.key)}">${esc(itemPlace(it))}</button>${it.optional ? '<span class="opt">任意</span>' : ''}</li>`).join('')}</ul>
+    <p class="hint">既存の回答を直した場合も、再提出するまでは下書きです（とりまとめ課の確認用Excelには前回の提出値が使われ、追加された項目は再提出まで書き込まれません）。</p></section>`;
 }
 
 function returnsHtml(st, dept, locked) {
@@ -157,13 +170,16 @@ function deptHtml(dept) {
   const status = M.deptStatus(st, dept);
   const locked = status === 'submitted';
   const needsResubmission = M.needsResubmission(st, dept);
+  const added = M.additionalItems(st, dept);
+  const addedKeys = new Set(added.map((it) => it.key));
+  const resubmitting = M.awaitingResubmission(st, dept);
   const returnedKeys = new Set(M.openReturns(st, dept).map((r) => r.key));
   const visible = S.ui.onlyMissing ? items.filter((it) => M.parsed(st, it, dept).state === 'empty' || M.parsed(st, it, dept).state === 'error') : items;
   const groups = groupsFor(visible);
   const resolvedCount = st.returns.filter((r) => r.dept === dept && r.resolved).length;
   return `<div class="ans-head">
     <div><h1>${esc(st.inquiry.title)}</h1>
-      <p class="sub"><b>${esc(M.deptName(dept))}</b>　${statusBadge(status)}　庁内締切 ${esc(fmtDeadline(st.inquiry.deadline))}</p></div>
+      <p class="sub"><b>${esc(M.deptName(dept))}</b>　${deptBadge(st, dept)}　庁内締切 ${esc(fmtDeadline(st.inquiry.deadline))}${resubmitting && st.submitted[dept] ? `　<span class="muted">前回提出 ${fmtTime(st.submitted[dept])}（再提出待ち）</span>` : ''}</p></div>
     <div class="ans-meter" aria-live="polite"><b id="done-count">${p.done}</b> / ${p.required}<span>入力済み（必須）</span>
       <small id="saved-at" class="${S.ui.saveError ? 'err' : ''}">${esc(savedText())}</small></div>
   </div>
@@ -172,16 +188,17 @@ function deptHtml(dept) {
       <button type="button" data-act="withdraw">提出を取り消して修正する</button></div>` : ''}
   ${status === 'returned' ? '<div class="alert warn" role="status">差戻しがあります。下の項目を確認して、再提出してください。</div>' : ''}
   ${needsResubmission ? '<div class="alert warn" role="status">前回提出時の回答を確認できません。画面の回答を確認して再提出してください。それまで確認用Excelには書き込まれません。</div>' : ''}
+  ${additionalHtml(st, dept, added)}
   <div class="toolbar">
     <label class="check"><input type="checkbox" id="only-missing"${S.ui.onlyMissing ? ' checked' : ''}> 未入力・誤りだけ表示</label>
     <button type="button" data-act="print">回答一覧を印刷（課内確認用）</button>
   </div>
   ${returnsHtml(st, dept, locked)}
   ${groups.map((g) => `<section class="sheet-sec"><h2>${esc(g.sheet)}</h2>
-    ${g.kind === 'table' ? tableHtml(st, g, dept, locked, returnedKeys) : g.questions.map((q) => questionHtml(st, q, dept, locked, returnedKeys)).join('')}</section>`).join('')}
+    ${g.kind === 'table' ? tableHtml(st, g, dept, locked, returnedKeys, addedKeys) : g.questions.map((q) => questionHtml(st, q, dept, locked, returnedKeys, addedKeys)).join('')}</section>`).join('')}
   ${!groups.length && S.ui.onlyMissing ? '<p class="empty">未入力・誤りの項目はありません。</p>' : ''}
   ${resolvedCount ? `<p class="hint">解消済みの差戻し ${resolvedCount}件は、とりまとめ課の画面に履歴として残っています。</p>` : ''}
-  <div class="submit-bar">${locked ? '' : `<button type="button" class="primary" data-act="precheck">${status === 'returned' || needsResubmission ? '再提出前の確認へ →' : '提出前の確認へ →'}</button>`}</div>
+  <div class="submit-bar">${locked ? '' : `<button type="button" class="primary" data-act="precheck">${resubmitting ? '再提出前の確認へ →' : '提出前の確認へ →'}</button>`}</div>
   <section class="print-only"></section>`;
 }
 
@@ -189,12 +206,14 @@ export function printAnswersHtml(dept) {
   const st = S.state;
   const status = M.deptStatus(st, dept);
   const createdAt = new Date().toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'medium' });
-  const re = status === 'returned' || status === 'resubmit';
+  const re = M.awaitingResubmission(st, dept);
   const note = re ? '（再提出前の内容）' : status === 'submitted' ? '' : '（未提出の内容）';
+  const added = new Set(M.additionalItems(st, dept).map((it) => it.key));
+  const last = st.submitted[dept] ? `<br>前回提出 ${esc(new Date(st.submitted[dept]).toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'short' }))}${re ? '（この一覧は再提出前の内容です）' : ''}` : '';
   return `<h1>${esc(st.inquiry.title)}　${esc(M.deptName(dept))} 回答一覧（課内確認用）</h1>
-    <p>作成日時 ${esc(createdAt)}<br>提出状態 ${M.STATUS[status]}${note}</p>
+    <p>作成日時 ${esc(createdAt)}<br>提出状態 ${esc(M.statusLabel(st, dept))}${note}${last}${added.size ? `<br>提出後に追加された項目 ${added.size}件（「追加」と表示）` : ''}</p>
     <table><thead><tr><th>位置</th><th>項目</th><th>回答</th></tr></thead><tbody>
-    ${M.itemsOf(st, dept).map((it) => `<tr><td>${esc(it.sheet)} ${esc(it.cell)}</td><td>${esc(it.label)}</td><td>${esc(answerText(st, it, dept))}</td></tr>`).join('')}</tbody></table>`;
+    ${M.itemsOf(st, dept).map((it) => `<tr><td>${esc(it.sheet)} ${esc(it.cell)}</td><td>${esc(it.label)}${added.has(it.key) ? '（追加）' : ''}</td><td>${esc(answerText(st, it, dept))}</td></tr>`).join('')}</tbody></table>`;
 }
 
 /** 提出前の確認（ダイアログの中身）。 */
@@ -203,12 +222,13 @@ export function precheckHtml(dept) {
   const p = M.progress(st, dept);
   const un = M.unhandledReturns(st, dept);
   const blockers = M.submitBlockers(st, dept);
+  const added = M.additionalItems(st, dept);
   const list = (title, its) => (its.length ? `<h3>${title}（${its.length}件）</h3><ul class="jump">${its.map((it) => `<li><button type="button" class="link" data-act="focus" data-item="${esc(it.key)}">${esc(it.label)}</button></li>`).join('')}</ul>` : '');
   return {
     body: `${blockers.length ? '<div class="alert warn">まだ提出できません。下の項目を確認してください。</div>' : '<div class="alert ok">すべての必須項目に入力があります。</div>'}
       <p>入力済み（必須） ${p.done} / ${p.required}${p.optionalEmpty ? `　任意で空欄 ${p.optionalEmpty}件（空欄のまま提出できます）` : ''}</p>
-      ${list('未入力', p.missing)}${list('入力に誤り', p.errors)}${list('差戻しに未対応', un.map((r) => st.items[r.key]).filter(Boolean))}`,
+      ${list('未入力', p.missing)}${list('入力に誤り', p.errors)}${list('差戻しに未対応', un.map((r) => st.items[r.key]).filter(Boolean))}${list('提出後に追加された項目（再提出で提出値になります）', added)}`,
     foot: blockers.length ? '<button type="button" data-act="close-dialog">入力に戻る</button>'
-      : `<button type="button" data-act="close-dialog">戻る</button><button type="button" class="primary" data-act="submit">${M.openReturns(st, dept).length || M.needsResubmission(st, dept) ? '再提出する' : '提出する'}</button>`,
+      : `<button type="button" data-act="close-dialog">戻る</button><button type="button" class="primary" data-act="submit">${M.awaitingResubmission(st, dept) ? '再提出する' : '提出する'}</button>`,
   };
 }
