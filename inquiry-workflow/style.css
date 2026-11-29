@@ -123,7 +123,7 @@ table.grid { border-collapse: collapse; table-layout: fixed; font-size: .82rem; 
 .st-none { color: #444; border-color: #999; background: #fff; }
 .st-draft { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
 .st-submitted { color: var(--ok); border-color: var(--ok); background: var(--ok-bg); }
-.st-returned { color: var(--err); border-color: var(--err); background: var(--err-bg); }
+.st-returned, .st-resubmit { color: var(--err); border-color: var(--err); background: var(--err-bg); }
 .alert { border-radius: 8px; padding: 10px 14px; margin: 12px 0; border: 1px solid; }
 .alert.ok { background: var(--ok-bg); border-color: #8cc8a4; }
 .alert.warn { background: var(--warn-bg); border-color: #e9c46a; }

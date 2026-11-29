@@ -35,6 +35,7 @@ export function load() {
     if (!raw) return false;
     const st = JSON.parse(raw);
     if (st?.version !== 1) return false;
+    st.submittedAnswers ??= {};
     S.state = st;
     S.layout = null;
     return true;

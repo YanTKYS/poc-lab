@@ -156,6 +156,7 @@ function deptHtml(dept) {
   const p = M.progress(st, dept);
   const status = M.deptStatus(st, dept);
   const locked = status === 'submitted';
+  const needsResubmission = M.needsResubmission(st, dept);
   const returnedKeys = new Set(M.openReturns(st, dept).map((r) => r.key));
   const visible = S.ui.onlyMissing ? items.filter((it) => M.parsed(st, it, dept).state === 'empty' || M.parsed(st, it, dept).state === 'error') : items;
   const groups = groupsFor(visible);
@@ -170,6 +171,7 @@ function deptHtml(dept) {
   ${locked ? `<div class="alert ok" role="status">提出済みです（${fmtTime(st.submitted[dept])}）。直したいときは、提出を取り消してから修正し、もう一度提出してください。
       <button type="button" data-act="withdraw">提出を取り消して修正する</button></div>` : ''}
   ${status === 'returned' ? '<div class="alert warn" role="status">差戻しがあります。下の項目を確認して、再提出してください。</div>' : ''}
+  ${needsResubmission ? '<div class="alert warn" role="status">前回提出時の回答を確認できません。画面の回答を確認して再提出してください。それまで確認用Excelには書き込まれません。</div>' : ''}
   <div class="toolbar">
     <label class="check"><input type="checkbox" id="only-missing"${S.ui.onlyMissing ? ' checked' : ''}> 未入力・誤りだけ表示</label>
     <button type="button" data-act="print">回答一覧を印刷（課内確認用）</button>
@@ -179,7 +181,7 @@ function deptHtml(dept) {
     ${g.kind === 'table' ? tableHtml(st, g, dept, locked, returnedKeys) : g.questions.map((q) => questionHtml(st, q, dept, locked, returnedKeys)).join('')}</section>`).join('')}
   ${!groups.length && S.ui.onlyMissing ? '<p class="empty">未入力・誤りの項目はありません。</p>' : ''}
   ${resolvedCount ? `<p class="hint">解消済みの差戻し ${resolvedCount}件は、とりまとめ課の画面に履歴として残っています。</p>` : ''}
-  <div class="submit-bar">${locked ? '' : `<button type="button" class="primary" data-act="precheck">${status === 'returned' ? '再提出前の確認へ →' : '提出前の確認へ →'}</button>`}</div>
+  <div class="submit-bar">${locked ? '' : `<button type="button" class="primary" data-act="precheck">${status === 'returned' || needsResubmission ? '再提出前の確認へ →' : '提出前の確認へ →'}</button>`}</div>
   <section class="print-only"></section>`;
 }
 
@@ -187,7 +189,8 @@ export function printAnswersHtml(dept) {
   const st = S.state;
   const status = M.deptStatus(st, dept);
   const createdAt = new Date().toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'medium' });
-  const note = status === 'returned' ? '（再提出前の内容）' : status === 'submitted' ? '' : '（未提出の内容）';
+  const re = status === 'returned' || status === 'resubmit';
+  const note = re ? '（再提出前の内容）' : status === 'submitted' ? '' : '（未提出の内容）';
   return `<h1>${esc(st.inquiry.title)}　${esc(M.deptName(dept))} 回答一覧（課内確認用）</h1>
     <p>作成日時 ${esc(createdAt)}<br>提出状態 ${M.STATUS[status]}${note}</p>
     <table><thead><tr><th>位置</th><th>項目</th><th>回答</th></tr></thead><tbody>
@@ -206,6 +209,6 @@ export function precheckHtml(dept) {
       <p>入力済み（必須） ${p.done} / ${p.required}${p.optionalEmpty ? `　任意で空欄 ${p.optionalEmpty}件（空欄のまま提出できます）` : ''}</p>
       ${list('未入力', p.missing)}${list('入力に誤り', p.errors)}${list('差戻しに未対応', un.map((r) => st.items[r.key]).filter(Boolean))}`,
     foot: blockers.length ? '<button type="button" data-act="close-dialog">入力に戻る</button>'
-      : `<button type="button" data-act="close-dialog">戻る</button><button type="button" class="primary" data-act="submit">${M.openReturns(st, dept).length ? '再提出する' : '提出する'}</button>`,
+      : `<button type="button" data-act="close-dialog">戻る</button><button type="button" class="primary" data-act="submit">${M.openReturns(st, dept).length || M.needsResubmission(st, dept) ? '再提出する' : '提出する'}</button>`,
   };
 }

@@ -12,7 +12,7 @@ export const DEPTS = [
 ];
 export const deptName = (id) => DEPTS.find((d) => d.id === id)?.name ?? id;
 export const TYPE_LABEL = { text: '文章', number: '数値', percent: '％', date: '日付', choice: '選択' };
-export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', returned: '差戻し' };
+export const STATUS = { none: '未着手', draft: '作成中', submitted: '提出済み', returned: '差戻し', resubmit: '再提出が必要' };
 
 export const keyOf = (sheet, cell) => `${sheet}!${cell}`;
 
@@ -23,6 +23,7 @@ export function newState() {
     items: {}, // key → 項目
     answers: {}, // key → { 課id → { raw, na, at } }
     submitted: {}, // 課id → 提出日時
+    submittedAnswers: {}, // 課id → key → { answer: 提出時の回答（未回答は null）, correction?: とりまとめ課の修正 }
     returns: [], // 差戻しの記録
     finals: {}, // key → 複数課項目の確定値 { raw, na, by }
     edits: [], // とりまとめ部署が直接直した記録
@@ -62,7 +63,15 @@ export const itemsOf = (state, dept) => itemList(state).filter((it) => ownersOf(
 export function assign(state, keys, depts) {
   const hit = keys.filter((k) => state.items[k]);
   if (!hit.length) return 0;
-  for (const k of hit) state.items[k].depts = [...new Set(depts)];
+  for (const k of hit) {
+    const item = state.items[k];
+    const previous = ownersOf(item);
+    item.depts = [...new Set(depts)];
+    const current = ownersOf(item);
+    for (const dept of previous) {
+      if (!current.includes(dept)) delete state.submittedAnswers?.[dept]?.[k];
+    }
+  }
   state.counters.assignOps++;
   return hit.length;
 }
@@ -71,6 +80,7 @@ export function removeItems(state, keys) {
     delete state.items[k];
     delete state.answers[k];
     delete state.finals[k];
+    for (const submission of Object.values(state.submittedAnswers ?? {})) delete submission[k];
   }
 }
 /**
@@ -180,8 +190,27 @@ export function replyReturn(state, id, text) {
 export const unhandledReturns = (state, dept) => openReturns(state, dept).filter((r) => snapshot(state, r.key, dept) === r.before && !r.reply.trim());
 
 // ---- 提出 --------------------------------------------------------------
+// 旧形式は提出日時だけを保持していた。残っている下書きから提出値は復元しない。
+export const needsResubmission = (state, dept) => !!state.submitted[dept] && !state.submittedAnswers?.[dept];
+
+export function submittedAnswerOf(state, key, dept) {
+  const entry = state.submittedAnswers?.[dept]?.[key];
+  return entry?.correction ?? entry?.answer; // undefined＝提出値なし、null＝提出時に空欄
+}
+
+const answerSig = (answer) => answer ? `${answer.na ? 'na' : 'v'}:${answer.raw}` : '';
+export function differsFromSubmitted(state, item, dept) {
+  const submitted = submittedAnswerOf(state, item.key, dept);
+  const draft = answerOf(state, item.key, dept);
+  const before = parseAnswer(item, submitted);
+  const after = parseAnswer(item, draft);
+  return before.state !== after.state || before.value !== after.value
+    || (before.state === 'error' && submitted.raw !== draft.raw);
+}
+
 export function deptStatus(state, dept) {
   if (openReturns(state, dept).length) return 'returned';
+  if (needsResubmission(state, dept)) return 'resubmit';
   if (state.submitted[dept]) return 'submitted';
   return itemsOf(state, dept).some((it) => parsed(state, it, dept).state !== 'empty') ? 'draft' : 'none';
 }
@@ -202,30 +231,48 @@ export function submitBlockers(state, dept) {
 export function submit(state, dept, now = Date.now()) {
   const blockers = submitBlockers(state, dept);
   if (blockers.length) return { ok: false, blockers };
+  const submission = Object.fromEntries(itemsOf(state, dept).map((it) => {
+    const answer = answerOf(state, it.key, dept);
+    return [it.key, { answer: answer ? { ...answer } : null }];
+  }));
   for (const r of openReturns(state, dept)) {
     r.resolved = true;
     r.resolvedAt = now;
     r.after = snapshot(state, r.key, dept);
   }
   state.submitted[dept] = now;
+  (state.submittedAnswers ??= {})[dept] = submission;
   return { ok: true, blockers: [] };
 }
 export function withdraw(state, dept) {
   if (openReturns(state, dept).length) return false;
   delete state.submitted[dept];
+  delete state.submittedAnswers?.[dept];
   return true;
 }
 
 // ---- とりまとめ部署の確認・集約 ------------------------------------------
 /** とりまとめ部署が軽微な誤りを自分で直す。差戻しの記録は作らず、誰がいつ直したかを残す。 */
 export function coordinatorEdit(state, key, dept, raw, now = Date.now()) {
-  state.edits.push({ key, dept, before: snapshot(state, key, dept), after: String(raw), at: now });
+  const item = state.items[key];
+  const entry = state.submittedAnswers?.[dept]?.[key];
+  if (!item || !entry || !ownersOf(item).includes(dept) || deptStatus(state, dept) !== 'submitted') {
+    return { ok: false, reason: '有効な提出済み回答だけを修正できます。提出を待ってください' };
+  }
+  const correction = { raw: String(raw), na: false, at: now };
+  const p = parseAnswer(item, correction);
+  if (p.state === 'error') return { ok: false, reason: p.error };
+  const before = submittedAnswerOf(state, key, dept);
+  state.edits.push({ key, dept, before: before?.na ? '（該当なし）' : before?.raw ?? '', after: correction.raw, at: now });
+  entry.correction = correction;
   setAnswer(state, key, dept, raw, now);
+  return { ok: true };
 }
 
 /** 複数課項目のまとめ方の候補。数値は合計、文章は「【課名】回答」を改行でつないだもの。 */
 export function mergeSuggestion(state, item) {
-  const parts = ownersOf(item).map((d) => ({ dept: d, p: parsed(state, item, d) })).filter((x) => x.p.state === 'ok');
+  if (!allOwnersSubmitted(state, item)) return null;
+  const parts = ownersOf(item).map((d) => ({ dept: d, p: parseAnswer(item, submittedAnswerOf(state, item.key, d)) })).filter((x) => x.p.state === 'ok');
   if (!parts.length) return null;
   if (item.type === 'number' || item.type === 'percent') {
     const sum = parts.reduce((s, x) => s + x.p.value, 0);
@@ -236,12 +283,14 @@ export function mergeSuggestion(state, item) {
 }
 // 複数課項目の確定値は、確定した時点の各課の回答と結び付けて記録する。
 // あとで回答が変わったり、提出が取り消されたり、差戻し中になったりしたら、確定値は使わない（再確認・再確定が必要）。
-const answerSig = (state, key, dept) => {
-  const a = answerOf(state, key, dept);
-  return a ? `${a.na ? 'na' : 'v'}:${a.raw}` : '';
-};
-/** 項目の担当課がすべて「提出済み」（差戻し中ではない）か。 */
-export const allOwnersSubmitted = (state, item) => ownersOf(item).every((d) => deptStatus(state, d) === 'submitted');
+/** 担当課が集約に使える値を提出しているか。 */
+export function hasFinalBasis(state, item, dept) {
+  const answer = submittedAnswerOf(state, item.key, dept);
+  if (answer === undefined || deptStatus(state, dept) !== 'submitted') return false;
+  const p = parseAnswer(item, answer);
+  return p.state === 'ok' || p.state === 'na' || (p.state === 'empty' && item.optional);
+}
+export const allOwnersSubmitted = (state, item) => ownersOf(item).every((d) => hasFinalBasis(state, item, d));
 
 /**
  * 複数課項目の確定値の状態。
@@ -251,11 +300,13 @@ export function finalStatus(state, item) {
   const f = state.finals[item.key];
   if (!f) return 'none';
   if (!allOwnersSubmitted(state, item)) return 'waiting';
-  return ownersOf(item).every((d) => f.basis?.[d] === answerSig(state, item.key, d)) ? 'ok' : 'stale';
+  const owners = ownersOf(item);
+  return owners.length === Object.keys(f.basis ?? {}).length
+    && owners.every((d) => f.basis?.[d] === answerSig(submittedAnswerOf(state, item.key, d))) ? 'ok' : 'stale';
 }
 export const FINAL_WHY = {
   none: '複数課の回答をまとめた確定値が未設定',
-  waiting: '未提出または差戻し中の課があるため、確定値を使えません',
+  waiting: '有効な提出値がない課、または差戻し中の課があるため、確定値を使えません',
   stale: '確定した後に回答が変わったため、再確認・再確定が必要',
 };
 
@@ -263,15 +314,21 @@ export const FINAL_WHY = {
 export function setFinal(state, key, raw, by = 'manual', now = Date.now()) {
   const item = state.items[key];
   if (!allOwnersSubmitted(state, item)) return { ok: false, reason: 'すべての担当課が提出してから確定してください' };
-  const basis = Object.fromEntries(ownersOf(item).map((d) => [d, answerSig(state, key, d)]));
+  const basis = Object.fromEntries(ownersOf(item).map((d) => [d, answerSig(submittedAnswerOf(state, key, d))]));
   state.finals[key] = { raw: String(raw), na: false, by, at: now, basis };
   return { ok: true };
 }
 export const clearFinal = (state, key) => delete state.finals[key];
 
+function pendingFinalReason(state, item, status) {
+  const legacy = ownersOf(item).filter((dept) => needsResubmission(state, dept));
+  if (!legacy.length) return FINAL_WHY[status];
+  return `${FINAL_WHY[status]}。${legacy.map(deptName).join('・')}は前回提出値を確認できないため再提出が必要`;
+}
+
 /**
  * 確認用Excel（ドラフト）に何を書くかの計画。
- * - 書くのは、提出済みの課の回答と、とりまとめ部署が確定した複数課項目だけ
+ * - 単独担当項目は直近の提出値（とりまとめ課による修正を含む）、複数課項目は有効な確定値を書く
  * - 書かない項目は pending に理由を付けて返す（原票のセルはそのまま残る）
  * @returns {{writes:object[], rows:object[], pending:object[], cautions:object[], skippedOptional:number}}
  */
@@ -282,19 +339,30 @@ export function outputPlan(state) {
     let source;
     if (isMulti(it)) {
       const fs = finalStatus(state, it);
-      if (fs !== 'ok') { plan.pending.push({ item: it, why: FINAL_WHY[fs] }); continue; }
+      if (fs !== 'ok') { plan.pending.push({ item: it, why: pendingFinalReason(state, it, fs) }); continue; }
       p = parseAnswer(it, state.finals[it.key]);
       source = `確定値（${it.depts.map(deptName).join('・')}）`;
     } else {
       const d = ownersOf(it)[0];
-      p = parsed(state, it, d);
-      source = deptName(d);
-      if (!state.submitted[d]) {
-        if (it.optional && p.state === 'empty') plan.skippedOptional++;
+      const submittedAnswer = submittedAnswerOf(state, it.key, d);
+      if (submittedAnswer === undefined) {
+        if (needsResubmission(state, d)) plan.pending.push({ item: it, why: `${deptName(d)}は前回提出値を確認できないため再提出が必要` });
+        else if (state.submitted[d]) plan.pending.push({ item: it, why: `${deptName(d)}のこの項目に有効な提出値がありません` });
+        else if (it.optional && parsed(state, it, d).state === 'empty') plan.skippedOptional++;
         else plan.pending.push({ item: it, why: `${deptName(d)}が未提出` });
         continue;
       }
-      if (openReturns(state, d).some((r) => r.key === it.key)) plan.cautions.push({ item: it, why: '差戻し中（未解消）のまま書き込みます' });
+      p = parseAnswer(it, submittedAnswer);
+      const corrected = !!state.submittedAnswers[d][it.key].correction;
+      source = deptName(d) + (corrected ? '（とりまとめ課修正）' : '');
+      if (deptStatus(state, d) === 'returned') {
+        const adopted = p.state === 'empty' ? '前回提出が空欄のため原票を維持'
+          : p.state === 'error' ? '前回提出値に入力規則上の誤りがあるため原票を維持'
+            : corrected ? 'とりまとめ課の修正値を使用' : '前回提出値を使用';
+        const why = `再提出待ち：${adopted}${differsFromSubmitted(state, it, d) ? '（編集中の値と異なります）' : ''}`;
+        source += `／${why}`;
+        plan.cautions.push({ item: it, why });
+      }
     }
     if (p.state === 'empty') {
       if (it.optional) plan.skippedOptional++;
@@ -360,8 +428,8 @@ export function requestText(state, url) {
 }
 
 export function reminderText(state, url) {
-  // 催促するのは未着手・作成中の課だけ（差戻し中の課は提出済みで、差戻しの連絡文で知らせる）
-  const late = DEPTS.filter((d) => d.id !== COORDINATOR && itemsOf(state, d.id).length && ['none', 'draft'].includes(deptStatus(state, d.id)));
+  // 差戻し中の課には差戻しの連絡文で知らせる。
+  const late = DEPTS.filter((d) => d.id !== COORDINATOR && itemsOf(state, d.id).length && ['none', 'draft', 'resubmit'].includes(deptStatus(state, d.id)));
   return {
     depts: late,
     text: [

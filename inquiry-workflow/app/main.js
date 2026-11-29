@@ -246,7 +246,7 @@ const actions = {
   },
   edit: (el) => {
     const it = S.state.items[el.dataset.key];
-    const a = M.answerOf(S.state, it.key, el.dataset.dept);
+    const a = M.submittedAnswerOf(S.state, it.key, el.dataset.dept);
     openDialog('回答を直す（軽微な誤りの修正）', `<p><b>${esc(it.label)}</b>（${esc(M.deptName(el.dataset.dept))}の回答）</p>
       <label class="fld">新しい値<input type="text" id="edit-value" value="${esc(a?.raw ?? '')}"></label>
       <p class="hint">誰がいつ直したかは履歴に残ります。回答部署への確認が必要なら「差戻し」を使ってください。</p>`,
@@ -255,9 +255,8 @@ const actions = {
   'edit-ok': (el) => {
     const it = S.state.items[el.dataset.key];
     const raw = document.getElementById('edit-value').value;
-    const p = M.parseAnswer(it, { raw, na: false });
-    if (p.state === 'error') return toast(p.error);
-    M.coordinatorEdit(S.state, it.key, el.dataset.dept, raw);
+    const result = M.coordinatorEdit(S.state, it.key, el.dataset.dept, raw);
+    if (!result.ok) return toast(result.reason);
     closeDialog();
     commit(`とりまとめ課が修正 ${it.key}`);
   },
@@ -293,12 +292,13 @@ const actions = {
   },
   focus: (el) => { closeDialog(); S.ui.onlyMissing = false; S.ui.focusKey = el.dataset.item; render(); },
   submit: () => {
-    const re = M.openReturns(S.state, S.ui.dept).length > 0;
+    const returned = M.openReturns(S.state, S.ui.dept).length > 0;
+    const re = returned || M.needsResubmission(S.state, S.ui.dept);
     const r = M.submit(S.state, S.ui.dept);
     closeDialog();
     if (!r.ok) return toast(r.blockers.join('。'));
     commit(re ? '再提出' : '提出');
-    toast(re ? '再提出しました。差戻しは解消済みになりました' : '提出しました');
+    toast(returned ? '再提出しました。差戻しは解消済みになりました' : re ? '再提出しました' : '提出しました');
     window.scrollTo(0, 0);
   },
   withdraw: () => { if (M.withdraw(S.state, S.ui.dept)) commit('提出を取り消す'); },
