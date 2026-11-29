@@ -4,9 +4,9 @@ import { inspect, patch } from '../lib/xlsx-patch.js';
 import { verifyWriteBack } from '../lib/xlsx-verify.js';
 import * as M from './model.js';
 import { S, zip, load, save, reset, bytesToB64, sourceBytes, layout, answerUrl } from './store.js';
-import { esc, gridHtml, dialogHtml, savedText } from './ui.js';
+import { esc, gridHtml, dialogHtml, savedText, statusBadge } from './ui.js';
 import { coordinatorHtml, selPanelHtml, selectedKeys, addSelectedAsInput } from './views-coordinator.js';
-import { answerHtml, precheckHtml } from './views-answer.js';
+import { answerHtml, precheckHtml, printAnswersHtml } from './views-answer.js';
 import { applySampleAssignment, applySampleSubmissions } from './sample.js';
 
 const SAMPLE = { file: 'fixtures/genpyo.xlsx', title: '地域デジタル化取組状況調査（架空）' };
@@ -344,6 +344,9 @@ function refreshField(key) {
   }
   const dc = document.getElementById('done-count');
   if (dc) dc.textContent = M.progress(S.state, dept).done;
+  const badge = app.querySelector('.ans-head .badge');
+  const status = M.deptStatus(S.state, dept);
+  if (badge && !badge.classList.contains(`st-${status}`)) badge.outerHTML = statusBadge(status);
 }
 const NA_WORDS = new Set(['-', '－', 'ー', '―', '該当なし']);
 function setFromInput(el) {
@@ -427,6 +430,11 @@ app.addEventListener('paste', (e) => {
 });
 
 dlg.addEventListener('close', () => { dlg.innerHTML = ''; });
+
+window.addEventListener('beforeprint', () => {
+  const answers = app.querySelector('.print-only');
+  if (answers) answers.innerHTML = printAnswersHtml(S.ui.dept);
+});
 
 // ---- ファイル ---------------------------------------------------------------
 async function readFile(file) {
