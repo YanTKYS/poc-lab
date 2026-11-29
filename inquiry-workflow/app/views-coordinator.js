@@ -2,7 +2,7 @@
 import { describeCell, refOf, colName, REASON_LABEL } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, layout, answerUrl, originalText } from './store.js';
-import { esc, fmtTime, statusBadge, ownerChip, gridHtml, legendHtml, answerText } from './ui.js';
+import { esc, fmtTime, statusBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer } from './ui.js';
 
 const TABS = [['assign', '① 割当て'], ['request', '② 依頼'], ['progress', '③ 進捗・集約'], ['output', '④ 確認用Excel（ドラフト）']];
 
@@ -183,15 +183,17 @@ function progressHtml() {
     const p = M.progress(st, d.id);
     const open = M.openReturns(st, d.id).length;
     const stt = M.deptStatus(st, d.id);
-    return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${statusBadge(stt)}</td>
+    const waiting = M.needsResubmission(st, d.id) ? '前回提出値を確認できないため再提出が必要'
+      : open ? '再提出待ち（単独担当項目は前回提出値を使用）' : '';
+    return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${statusBadge(stt)}${waiting ? `<div class="muted">${waiting}</div>` : ''}</td>
       <td class="num">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
       <td>${fmtTime(st.submitted[d.id])}</td>
       <td>${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
         ${d.id === M.COORDINATOR && stt !== 'submitted' ? '<button type="button" data-act="goto-own">自課の回答を入力する</button>' : ''}</td></tr>`;
   }).join('');
   return `<section><h2>進捗</h2>
-    <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>入力済み（必須）</th><th>提出</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出 ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">依頼した課はすべて提出済みです。</span>'}</div>
+    <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>入力済み（必須）</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出 ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">催促対象の課はありません。</span>'}</div>
     <p class="hint">催促文・差戻しの連絡文のコピーも<strong>デモ専用</strong>です（冒頭に「${esc(M.DEMO_HEADING)}」が付き、実際の連絡には使えません。別の端末とは共有されません）。提出されると、この表に自動で反映されます。</p>
     <details class="demo"><summary>デモ用ショートカット</summary>
       <p class="hint">架空の原票専用。まだ提出していない課に回答例を入力し、提出済みにします。</p>
@@ -210,6 +212,18 @@ function historyHtml(key, dept) {
     ${eds.map((e) => `<li>${fmtTime(e.at)} とりまとめ課が修正（${esc(e.before || '空欄')} → ${esc(e.after || '空欄')}）</li>`).join('')}</ul></details>`;
 }
 
+function reviewAnswerHtml(st, it, dept) {
+  const answer = M.submittedAnswerOf(st, it.key, dept);
+  const draft = esc(answerText(st, it, dept)) || '空欄';
+  if (answer === undefined) return `<span class="muted">編集中（有効な提出値なし）：</span>${draft}`;
+  const shown = esc(formatAnswer(it, answer)) || '空欄';
+  if (M.deptStatus(st, dept) !== 'returned') return shown;
+  const label = st.submittedAnswers[dept][it.key].correction ? '前回採用値（とりまとめ課修正）' : '前回提出値';
+  const difference = M.differsFromSubmitted(st, it, dept)
+    ? `<br><span class="muted">編集中（前回と異なる）：</span>${draft}` : '';
+  return `<span class="muted">${label}：</span>${shown}${difference}`;
+}
+
 function reviewHtml() {
   const st = S.state;
   const f = S.ui.filter;
@@ -222,16 +236,15 @@ function reviewHtml() {
       const fs = M.finalStatus(st, it);
       const ready = M.allOwnersSubmitted(st, it);
       const sug = M.mergeSuggestion(st, it);
-      const waiting = owners.filter((d) => M.deptStatus(st, d) !== 'submitted');
+      const waiting = owners.filter((d) => !M.hasFinalBasis(st, it, d));
       const caution = {
-        none: `確定値が未設定${waiting.length ? `（未提出・差戻し中 ${waiting.length}課）` : ''}`,
-        waiting: `確定値はありますが、未提出・差戻し中の課があるため書き出しません（${waiting.map(M.deptName).join('・')}）`,
+        none: `確定値が未設定${waiting.length ? `（有効な提出値を待っています：${waiting.map(M.deptName).join('・')}）` : ''}`,
+        waiting: `確定値はありますが、有効な提出値を待っているため書き出しません（${waiting.map(M.deptName).join('・')}）`,
         stale: '確定した後に回答が変わりました。回答を見直して、確定し直してください（それまで書き出しません）',
         ok: '',
       }[fs];
       if (f === 'caution' ? !caution : f !== 'all' && !owners.includes(f)) continue;
-      const stateNote = (d) => ({ submitted: '', returned: '（差戻し中）' }[M.deptStatus(st, d)] ?? '（未提出）');
-      const parts = owners.map((d) => `<li><b>${esc(M.deptName(d))}</b>：${esc(answerText(st, it, d)) || '<span class="muted">未回答</span>'}<span class="muted">${stateNote(d)}</span></li>`).join('');
+      const parts = owners.map((d) => `<li><b>${esc(M.deptName(d))}</b>：${reviewAnswerHtml(st, it, d)}</li>`).join('');
       rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
         <td colspan="2"><ul class="parts">${parts}</ul>
           <label class="fld">確定値（原票に書く値）
@@ -240,7 +253,7 @@ function reviewHtml() {
             <button type="button" class="primary" data-act="final-set" data-key="${esc(it.key)}"${ready ? '' : ' disabled'}>${fs === 'stale' ? 'この値で確定し直す' : 'この値で確定'}</button>
             ${fs === 'ok' ? '<span class="okmark">確定済み</span>' : fin ? '<span class="muted">前回の確定値（いまは使いません）</span>' : ''}
             ${fin ? `<button type="button" class="link" data-act="final-clear" data-key="${esc(it.key)}">確定を取り消す</button>` : ''}</div>
-          ${ready ? '' : '<p class="hint">担当課がすべて提出してから確定できます。</p>'}</td>
+          ${ready ? '' : '<p class="hint">すべての担当課からこの項目の有効な提出値がそろうと確定できます。</p>'}</td>
         <td class="caution">${esc(caution)}</td></tr>`);
       continue;
     }
@@ -248,18 +261,22 @@ function reviewHtml() {
     const p = M.parsed(st, it, d);
     const open = st.returns.find((r) => !r.resolved && r.key === it.key && r.dept === d);
     const last = [...st.returns].reverse().find((r) => r.resolved && r.key === it.key && r.dept === d);
-    let caution = '';
-    if (open) caution = `差戻し中（未解消）：${open.reason}`;
-    else if (last) caution = last.before === last.after ? `差戻しに返答あり：${last.reply}` : `差戻し後に修正あり（${last.before || '空欄'} → ${last.after || '空欄'}）`;
-    else if (p.state === 'error') caution = `入力に誤り：${p.error}`;
+    const status = M.deptStatus(st, d);
+    const hasAnswer = M.submittedAnswerOf(st, it.key, d) !== undefined;
+    const notes = [];
+    if (M.needsResubmission(st, d)) notes.push('前回提出値を確認できないため再提出が必要');
+    else if (status === 'returned') notes.push('再提出待ち');
+    if (open) notes.push(`差戻し中（未解消）：${open.reason}`);
+    else if (last) notes.push(last.before === last.after ? `差戻しに返答あり：${last.reply}` : `差戻し後に修正あり（${last.before || '空欄'} → ${last.after || '空欄'}）`);
+    else if (p.state === 'error') notes.push(`入力に誤り：${p.error}`);
+    const caution = notes.join('／');
     if (f === 'caution' ? !caution : f !== 'all' && f !== d) continue;
-    const submitted = !!st.submitted[d];
     rows.push(`<tr class="${caution ? 'has-caution' : ''}"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
-      <td>${esc(M.deptName(d))}${submitted ? '' : '<br><span class="muted">未提出</span>'}</td>
-      <td class="ans">${esc(answerText(st, it, d)) || '<span class="muted">未回答</span>'}${historyHtml(it.key, d)}</td>
+      <td>${esc(M.deptName(d))}</td>
+      <td class="ans">${reviewAnswerHtml(st, it, d)}${historyHtml(it.key, d)}</td>
       <td class="caution">${esc(caution)}
-        <div class="btn-row">${submitted && !open ? `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">差戻し</button>` : ''}
-          ${submitted ? `<button type="button" data-act="edit" data-key="${esc(it.key)}" data-dept="${d}">編集</button>` : ''}</div></td></tr>`);
+        <div class="btn-row">${hasAnswer && !open ? `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">差戻し</button>` : ''}
+          ${hasAnswer && status === 'submitted' ? `<button type="button" data-act="edit" data-key="${esc(it.key)}" data-dept="${d}">編集</button>` : ''}</div></td></tr>`);
   }
   return `<label class="fld inline">表示 <select id="filter">
       <option value="caution"${f === 'caution' ? ' selected' : ''}>注意のある項目だけ</option>

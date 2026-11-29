@@ -248,6 +248,96 @@ test('課内確認用の印刷は入力直後の回答を含み、絞り込み�
   );
 });
 
+test('差戻し中の確認用Excelは課の前回提出値を出力し、再提出後に切り替わる', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await pickDept(page, '施設管理課');
+  for (const input of await page.locator('.tbl-in input').all()) await input.fill('10');
+  await field(page, '取組状況!C17').fill('確認用の回答');
+  await submitDept(page);
+
+  const cells = ['C5', 'D5'];
+  const planRow = (cell) => page.getByTestId('plan-rows').locator('tr').filter({
+    has: page.locator('td:nth-child(2)').filter({ hasText: new RegExp(`^${cell}$`) }),
+  });
+  async function expectExport(values) {
+    await tab(page, '④ 確認用Excel');
+    for (const [index, cell] of cells.entries()) {
+      await expect(planRow(cell).locator('.ans')).toHaveText(String(values[index]));
+    }
+    await page.getByRole('button', { name: '確認用Excelを出力する' }).click();
+    await expect(page.getByTestId('export-result')).toContainText('問題なし');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
+    const book = readAllCells(zip.unzip(new Uint8Array(await readFile(await download.path()))));
+    expect(cells.map((cell) => book['施設別実績'].get(cell).value)).toEqual(values);
+  }
+
+  await role(page, 'とりまとめ部署');
+  await expectExport([10, 10]);
+  await tab(page, '③ 進捗・集約');
+  await page.selectOption('#filter', 'shisetsu');
+  const reviewRow = (cell) => page.getByTestId('review').locator('tr').filter({ hasText: `施設別実績 ${cell}` });
+  await reviewRow('C5').getByRole('button', { name: '差戻し' }).click();
+  await page.fill('#return-reason', '件数を確認してください');
+  await page.getByRole('button', { name: '差し戻す', exact: true }).click();
+  await pickDept(page, '施設管理課');
+  await field(page, '施設別実績!C5').fill('11');
+  await field(page, '施設別実績!D5').fill('12');
+  const printed = await printAnswers(page);
+  await expect(printed).toContainText('提出状態 差戻し（再提出前の内容）');
+  await expect(printed.locator('tr', { hasText: '施設別実績 C5' }).locator('td').last()).toHaveText('11');
+  await expect(printed.locator('tr', { hasText: '施設別実績 D5' }).locator('td').last()).toHaveText('12');
+
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await tab(page, '③ 進捗・集約');
+  await expect(page.getByTestId('progress').locator('tr', { hasText: '施設管理課' })).toContainText('再提出待ち');
+  for (const [index, cell] of cells.entries()) {
+    await expect(reviewRow(cell)).toContainText('前回提出値：10');
+    await expect(reviewRow(cell)).toContainText(`編集中（前回と異なる）：${11 + index}`);
+    await expect(reviewRow(cell).getByRole('button', { name: '編集' })).toHaveCount(0);
+  }
+  await expectExport([10, 10]);
+  for (const cell of cells) await expect(planRow(cell)).toContainText('編集中の値と異なります');
+  await pickDept(page, '施設管理課');
+  await submitDept(page, '再提出する');
+  await role(page, 'とりまとめ部署');
+  await expectExport([11, 12]);
+
+  // 旧形式の保存データに提出日時だけがある場合、値の出力は再提出まで保留する。
+  await page.evaluate(() => {
+    const key = 'inquiry-workflow-poc/v1';
+    const state = JSON.parse(localStorage.getItem(key));
+    delete state.submittedAnswers;
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await tab(page, '④ 確認用Excel');
+  await expect(page.getByTestId('plan-writes')).toHaveText('0');
+  await expect(page.getByText('施設管理課は前回提出値を確認できないため再提出が必要').first()).toBeVisible();
+  await pickDept(page, '施設管理課');
+  await expect(page.locator('.ans-head .badge')).toHaveText('再提出が必要');
+  await expect(field(page, '施設別実績!C5')).toHaveValue('11');
+  await submitDept(page, '再提出する');
+  await role(page, 'とりまとめ部署');
+  await expectExport([11, 12]);
+
+  await tab(page, '③ 進捗・集約');
+  await page.selectOption('#filter', 'shisetsu');
+  await reviewRow('D5').getByRole('button', { name: '編集' }).click();
+  await page.fill('#edit-value', '13');
+  await page.getByRole('button', { name: '直す', exact: true }).click();
+  await expect(reviewRow('D5')).toContainText('とりまとめ課が修正（12 → 13）');
+  await expectExport([11, 13]);
+  await pickDept(page, '施設管理課');
+  await expect(field(page, '施設別実績!D5')).toHaveValue('13');
+});
+
 test('対象外のファイルは登録せず、理由を示す', async ({ page }) => {
   await open(page);
   await page.setInputFiles('#file', { name: 'old.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('これはxlsxではない') });

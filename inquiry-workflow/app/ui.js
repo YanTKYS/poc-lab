@@ -91,9 +91,13 @@ export function savedText() {
 
 /** 回答1件を人が読める文字列にする。 */
 export function answerText(state, item, dept) {
-  const p = M.parsed(state, item, dept);
+  return formatAnswer(item, M.answerOf(state, item.key, dept));
+}
+
+export function formatAnswer(item, answer) {
+  const p = M.parseAnswer(item, answer);
   if (p.state === 'na') return '該当なし';
   if (p.state === 'empty') return '';
-  if (p.state === 'error') return `${M.answerOf(state, item.key, dept).raw}（誤り）`;
+  if (p.state === 'error') return `${answer.raw}（誤り）`;
   return item.type === 'percent' ? `${p.value}％` : String(p.value);
 }
