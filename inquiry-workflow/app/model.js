@@ -379,17 +379,46 @@ export function coordinatorEdit(state, key, dept, raw, now = Date.now()) {
   return { ok: true };
 }
 
-/** 複数課項目のまとめ方の候補。数値は合計、文章は「【課名】回答」を改行でつないだもの。 */
+// ---- 複数課項目の集約 ------------------------------------------------------
+// 数値であることと、単純に足してよいことは別。平均・単価・比率・割合は合計できない。
+// 合計の候補は、とりまとめ課が「単純合計できる」と明示的に設定した数値型の項目にだけ出す（初期値は未確認＝手動確定）。
+/** この項目に合計の候補を出してよいか（数値型で、単純合計できると設定済み）。 */
+export const canSum = (item) => item?.type === 'number' && item.summable === true;
+
+/**
+ * 「単純合計できる」の設定を変える。数値型の項目だけ設定できる。
+ * 設定を変えたら、合計の候補で確定した値は確定し直すまで使わない。
+ */
+export function setSummable(state, key, on) {
+  const item = state.items[key];
+  if (!item) return { ok: false, reason: '項目がありません' };
+  if (on && item.type !== 'number') return { ok: false, reason: '単純合計の設定は数値型の項目だけです（割合などは手動で確定してください）' };
+  if (!!item.summable === !!on) return { ok: true };
+  if (on) item.summable = true;
+  else delete item.summable;
+  const f = state.finals[key];
+  if (f?.by === 'sum') f.recheck = true;
+  return { ok: true };
+}
+
+/**
+ * 複数課項目のまとめ方の候補。単純合計できると設定した数値は合計、文章は「【課名】回答」を改行でつないだもの。
+ * 割合・合計の可否が未確認の数値・日付・選択は候補なし（各課の提出値を見て手動で確定する）。
+ * excluded は、該当なし・空欄のため合計・連結に含めなかった課。
+ */
 export function mergeSuggestion(state, item) {
   if (!allOwnersSubmitted(state, item)) return null;
-  const parts = ownersOf(item).map((d) => ({ dept: d, p: parseAnswer(item, submittedAnswerOf(state, item.key, d)) })).filter((x) => x.p.state === 'ok');
+  if (!canSum(item) && item.type !== 'text') return null;
+  const all = ownersOf(item).map((d) => ({ dept: d, p: parseAnswer(item, submittedAnswerOf(state, item.key, d)) }));
+  const parts = all.filter((x) => x.p.state === 'ok');
+  const excluded = all.filter((x) => x.p.state !== 'ok').map((x) => ({ dept: x.dept, why: x.p.state === 'na' ? '該当なし' : '空欄' }));
   if (!parts.length) return null;
-  if (item.type === 'number' || item.type === 'percent') {
+  const note = excluded.length ? `${excluded.map((x) => `${deptName(x.dept)}（${x.why}）`).join('・')}は含めていません` : '';
+  if (canSum(item)) {
     const sum = parts.reduce((s, x) => s + x.p.value, 0);
-    return { by: 'sum', raw: String(Math.round(sum * 1e9) / 1e9), label: `合計 ${parts.map((x) => x.p.value).join('＋')}` };
+    return { by: 'sum', raw: String(Math.round(sum * 1e9) / 1e9), label: `合計 ${parts.map((x) => x.p.value).join('＋')}`, depts: parts.map((x) => x.dept), excluded, note };
   }
-  if (item.type === 'text') return { by: 'concat', raw: parts.map((x) => `【${deptName(x.dept)}】${x.p.value}`).join('\n'), label: '各課の回答を連結' };
-  return null;
+  return { by: 'concat', raw: parts.map((x) => `【${deptName(x.dept)}】${x.p.value}`).join('\n'), label: '各課の回答を連結', depts: parts.map((x) => x.dept), excluded, note };
 }
 // 複数課項目の確定値は、確定した時点の各課の回答と結び付けて記録する。
 // あとで回答が変わったり、提出が取り消されたり、差戻し中になったりしたら、確定値は使わない（再確認・再確定が必要）。
@@ -404,12 +433,15 @@ export const allOwnersSubmitted = (state, item) => ownersOf(item).every((d) => h
 
 /**
  * 複数課項目の確定値の状態。
- * none＝未設定／waiting＝未提出・差戻し中の課がある／stale＝確定後に回答が変わった／ok＝そのまま使える
+ * none＝未設定／waiting＝未提出・差戻し中の課がある／recheck＝合計で確定したが、合計できる設定がない・変わった
+ * ／stale＝確定後に回答が変わった／ok＝そのまま使える
  */
 export function finalStatus(state, item) {
   const f = state.finals[item.key];
   if (!f) return 'none';
   if (!allOwnersSubmitted(state, item)) return 'waiting';
+  // 合計の候補で確定した値は、いまも単純合計できる設定で、設定が変わっていないときだけ使う（旧データの合計確定も含む）
+  if (f.by === 'sum' && (!canSum(item) || f.recheck)) return 'recheck';
   if (f.stale) return 'stale';
   const owners = ownersOf(item);
   return owners.length === Object.keys(f.basis ?? {}).length
@@ -419,12 +451,19 @@ export const FINAL_WHY = {
   none: '複数課の回答をまとめた確定値が未設定',
   waiting: '有効な提出値がない課、または差戻し中の課があるため、確定値を使えません',
   stale: '確定した後に回答または担当課の構成が変わったため、再確認・再確定が必要',
+  recheck: '合計の候補で確定した値ですが、単純合計できる項目として設定されていない（または設定が変わった）ため、再確認・再確定が必要',
 };
+export const FINAL_BY = { sum: '合計の候補', concat: '連結の候補', manual: '手入力' };
 
-/** 確定値を記録する。担当課がすべて提出済みのときだけ確定できる。 */
+/**
+ * 確定値を記録する。担当課がすべて提出済みのときだけ確定できる。
+ * 確定方法（by）は、いまの候補と同じ値のときだけ「合計」「連結」と記録し、それ以外（候補を採用後に書き換えた等）は手入力とする。
+ */
 export function setFinal(state, key, raw, by = 'manual', now = Date.now()) {
   const item = state.items[key];
   if (!allOwnersSubmitted(state, item)) return { ok: false, reason: 'すべての担当課が提出してから確定してください' };
+  const sug = by === 'manual' ? null : mergeSuggestion(state, item);
+  if (!sug || sug.by !== by || sug.raw !== String(raw)) by = 'manual';
   const basis = Object.fromEntries(ownersOf(item).map((d) => [d, answerSig(submittedAnswerOf(state, key, d))]));
   state.finals[key] = { raw: String(raw), na: false, by, at: now, basis };
   return { ok: true };

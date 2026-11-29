@@ -1,6 +1,6 @@
 // デモ用のショートカット（架空の原票 genpyo.xlsx 専用）。
 // 設計資料 01 §1 の割当て例（9範囲）と、架空の回答例を流し込む。
-import { COORDINATOR, assign, setOptional, setAnswer, setNA, submit, itemsOf, keyOf, DEPTS } from './model.js';
+import { COORDINATOR, assign, setOptional, setSummable, setAnswer, setNA, submit, itemsOf, keyOf, DEPTS } from './model.js';
 
 export const SAMPLE_ASSIGN = [
   { sheet: '取組状況', range: 'C5:D8', depts: ['shimin'] },
@@ -15,6 +15,8 @@ export const SAMPLE_ASSIGN = [
 ];
 // 補足欄は任意（空欄のまま提出できる）
 export const SAMPLE_OPTIONAL = [{ sheet: '取組状況', range: 'D5:D15' }];
+// 問12（キャッシュレス決済に対応した窓口数）は、課ごとに重複のない件数なので単純合計できる
+export const SAMPLE_SUMMABLE = ['取組状況!C16'];
 
 // 複数課項目は、課ごとに別の回答を入れる
 const MULTI_ANSWERS = {
@@ -54,6 +56,7 @@ export function applySampleAssignment(state) {
   let cells = 0;
   for (const a of SAMPLE_ASSIGN) cells += assign(state, rangeKeys(state, a.sheet, a.range), a.depts);
   for (const o of SAMPLE_OPTIONAL) setOptional(state, rangeKeys(state, o.sheet, o.range), true);
+  for (const k of SAMPLE_SUMMABLE) if (state.items[k]) setSummable(state, k, true);
   return { cells, ranges: state.counters.assignOps - before };
 }
 
