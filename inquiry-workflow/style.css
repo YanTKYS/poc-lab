@@ -2,7 +2,7 @@
   --fg: #1a1a1c; --muted: #595959; --bg: #f5f6f8; --card: #fff; --line: #c8ccd2; --line2: #e4e6ea;
   --accent: #0031d8; --accent-bg: #e8f1fe; --ok: #197a4b; --ok-bg: #e6f5ec; --warn: #8a5300; --warn-bg: #fff4dc;
   --err: #c5000b; --err-bg: #fdeeee; --focus: #0877d7;
-  --d-shimin: #d6e8ff; --d-zeimu: #ffe3c2; --d-fukushi: #d8f2dc; --d-kosodate: #f9dcef; --d-shisetsu: #e5dcf9; --d-none: #fff6b3; --d-multi: #cfeff2;
+  --d-shimin: #d6e8ff; --d-zeimu: #ffe3c2; --d-fukushi: #d8f2dc; --d-kosodate: #f9dcef; --d-shisetsu: #e5dcf9; --d-none: #fff6b3; --d-multi: #cfeff2; --d-dx: #e4e7ec;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.7 "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif; }
@@ -75,12 +75,16 @@ table.grid { border-collapse: collapse; table-layout: fixed; font-size: .82rem; 
 .grid td.in { background: var(--d-none); }
 .grid td.d-shimin { background: var(--d-shimin); } .grid td.d-zeimu { background: var(--d-zeimu); } .grid td.d-fukushi { background: var(--d-fukushi); }
 .grid td.d-kosodate { background: var(--d-kosodate); } .grid td.d-shisetsu { background: var(--d-shisetsu); } .grid td.d-multi { background: var(--d-multi); }
+.grid td.d-dx { background: var(--d-dx); }
+/* 担当未確認は、色だけでなく破線の枠でも自課担当と区別する */
+.grid td.d-none { outline: 2px dashed #b8962a; outline-offset: -3px; }
 .grid td.fx { background: repeating-linear-gradient(45deg, #f1f1f1, #f1f1f1 4px, #e6e6e6 4px, #e6e6e6 8px); color: var(--muted); }
 .grid td.sel { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: inset 0 0 0 999px rgba(0, 49, 216, .10); }
 .grid td.hl { outline: 3px solid var(--err); outline-offset: -3px; }
 .chip { display: inline-block; border: 1px solid rgba(0,0,0,.35); border-radius: 4px; padding: 0 5px; font-size: .76rem; line-height: 1.5; background: #fff; margin-right: 2px; }
 .chip.c-shimin { background: var(--d-shimin); } .chip.c-zeimu { background: var(--d-zeimu); } .chip.c-fukushi { background: var(--d-fukushi); }
-.chip.c-kosodate { background: var(--d-kosodate); } .chip.c-shisetsu { background: var(--d-shisetsu); } .chip.c-multi { background: var(--d-multi); } .chip.c-none { background: var(--d-none); }
+.chip.c-kosodate { background: var(--d-kosodate); } .chip.c-shisetsu { background: var(--d-shisetsu); } .chip.c-multi { background: var(--d-multi); } .chip.c-none { background: var(--d-none); border-style: dashed; } .chip.c-dx { background: var(--d-dx); }
+.unconfirmed-list { margin: 4px 0 0; padding-left: 1.2em; max-height: 14em; overflow: auto; }
 .fxm { font-size: .76rem; border: 1px dashed #999; padding: 0 4px; border-radius: 4px; background: #fff; }
 .opt { font-size: .72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; background: #fff; }
 .legend { font-size: .82rem; color: var(--muted); }
@@ -95,7 +99,7 @@ table.grid { border-collapse: collapse; table-layout: fixed; font-size: .82rem; 
 .dept-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .chip-btn { text-align: left; border-left-width: 8px; }
 .chip-btn.c-shimin { border-left-color: #5b9bf0; } .chip-btn.c-zeimu { border-left-color: #e8963a; } .chip-btn.c-fukushi { border-left-color: #4ea860; }
-.chip-btn.c-kosodate { border-left-color: #d45aa6; } .chip-btn.c-shisetsu { border-left-color: #8a6ad8; } .chip-btn.c-none { grid-column: 1 / -1; border-left-color: #d6c23a; }
+.chip-btn.c-kosodate { border-left-color: #d45aa6; } .chip-btn.c-shisetsu { border-left-color: #8a6ad8; } .chip-btn.c-none { grid-column: 1 / -1; border-left-color: #d6c23a; } .chip-btn.c-dx { grid-column: 1 / -1; border-left-color: #6b7280; }
 .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 6px 0; }
 .fld { display: block; margin: 8px 0; font-size: .92rem; }
 .fld input, .fld select, .fld textarea { display: block; width: 100%; margin-top: 2px; }

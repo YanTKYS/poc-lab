@@ -87,10 +87,11 @@ test('一連の操作：割当て→回答→提出→差戻し→再提出→�
   await expect(page.locator('#sel-panel h2')).toContainText('入力セル 20個');
   await page.locator('#sel-panel button', { hasText: '施設管理課' }).click();
   await expect(page.getByTestId('assign-ops')).toHaveText('2');
-  // 残りは設計資料の例どおりに（9範囲＝9操作）
+  // 残りは設計資料の例どおりに（自課の基本情報を含む10範囲＝10回の一括割当て処理）
   await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
   await page.getByRole('button', { name: '例の割当てを適用する' }).click();
-  await expect(page.locator('.stat-row div').nth(2).locator('b')).toHaveText('6'); // 未割当て＝基本情報の6（自課）
+  await expect(page.getByTestId('unconfirmed-count')).toHaveText('0');
+  await expect(page.getByTestId('self-count')).toHaveText('6'); // 自課担当＝基本情報の6
 
   // ---- 2. 依頼（通知は送らない。文面をコピーするだけ） ----
   await tab(page, '② 依頼');
@@ -500,15 +501,15 @@ test('コピー失敗：成功と表示せず記録も残さず、文面を表�
 });
 
 // ---- デモ割当てのログ（Issue #20）：入力セル数・範囲数・人の操作回数を混同しない ----
-test('デモ割当てのログは「56セル・9範囲」と記録し、「56操作」とは書かない', async ({ page }) => {
+test('デモ割当てのログは「62セル・10範囲」と記録し、「62操作」とは書かない', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
   await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
   await page.getByRole('button', { name: '例の割当てを適用する' }).click();
-  await expect(page.getByTestId('assign-ops')).toHaveText('9'); // 割当て処理（回）
+  await expect(page.getByTestId('assign-ops')).toHaveText('10'); // 割当て処理（回）
   const actions = await page.evaluate(() => window.__poc.S.state.log.map((l) => l.action));
-  expect(actions.at(-1)).toBe('例の割当てを適用（56セル・9範囲）');
-  expect(actions.join('\n')).not.toContain('56操作');
+  expect(actions.at(-1)).toBe('例の割当てを適用（62セル・10範囲）');
+  expect(actions.join('\n')).not.toContain('62操作');
 });
 
 // ---- 非表示シート（Issue #22）：回答・割当ての対象にせず、確認用Excelには元のまま残す ----
@@ -632,8 +633,8 @@ test('原票の既存文字（ひな形・記入例）：割当て前後も表�
   await page.setInputFiles('#file', { name: 'template.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(book) });
   await page.getByRole('tab', { name: /取組状況/ }).click();
 
-  // 1. 割当て前（未割当て）も後も、担当課の表示と原票の内容の両方が分かる
-  await expect(page.locator('#assign-grid td[data-ref=C10] .chip')).toHaveText('未割当');
+  // 1. 割当て前（担当未確認）も後も、担当課の表示と原票の内容の両方が分かる
+  await expect(page.locator('#assign-grid td[data-ref=C10] .chip')).toHaveText('未確認');
   expect(await origText('C10')).toBe('　年　月');
   await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
   await page.getByRole('button', { name: '例の割当てを適用する' }).click();
@@ -841,4 +842,107 @@ test('複数課項目の合計候補は、単純合計できると設定した�
   await tab(page, '④ 確認用Excel');
   await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '問8 オンライン手続の利用率 ／ 回答' })).toContainText('12.5％');
   await expect(page.locator('table.tbl tr', { hasText: '取組状況 C16' }).first()).toContainText('単純合計できる項目として設定されていない');
+});
+
+// ---- 担当未確認と自課担当（Issue #34） ----
+test('担当未確認が残る間は受付を始められず、一覧から原票のセルを開いて自課担当などに決めると始められる', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await expect(page.getByTestId('unconfirmed-count')).toHaveText('62');
+  await expect(page.getByTestId('self-count')).toHaveText('0');
+  await expect(page.locator('.sheet-tabs [role=tab]', { hasText: '基本情報' })).toContainText('未確認6');
+
+  // 例の割当て（自課の基本情報を含む）の後、基本情報 D9 だけ担当未確認に戻す
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await expect(page.getByTestId('self-count')).toHaveText('6');
+  await page.locator('.sheet-tabs [role=tab]', { hasText: '基本情報' }).click();
+  await expect(page.locator('#assign-grid td[data-ref=D9] .chip')).toHaveText('自課');
+  await page.fill('#range-input', 'D9');
+  await page.getByRole('button', { name: '選択', exact: true }).click();
+  await page.locator('#sel-panel').getByRole('button', { name: '担当未確認に戻す' }).click();
+  await expect(page.locator('#assign-grid td[data-ref=D9] .chip')).toHaveText('未確認');
+  await expect(page.getByTestId('self-count')).toHaveText('5');
+  await expect(page.getByTestId('unconfirmed')).toContainText('基本情報 D9');
+
+  // ② 依頼：受付ボタンは押せず、理由と一覧が出る。処理側でも判定する
+  await tab(page, '② 依頼');
+  await expect(page.getByTestId('request-unconfirmed')).toHaveText('1');
+  await expect(page.getByTestId('request-counts').locator('tr', { hasText: 'デジタル推進課' })).toContainText('5');
+  await expect(page.getByRole('button', { name: '回答の受付を始める' })).toBeDisabled();
+  await expect(page.getByTestId('open-blockers')).toContainText('まだ受付を始められません');
+  await page.evaluate(() => { document.querySelector('[data-act=open]').disabled = false; });
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await expect(page.locator('#toast')).toContainText('まだ受付を始められません');
+  expect(await page.evaluate(() => window.__poc.S.state.inquiry.opened)).toBe(false);
+
+  // 一覧から原票の該当セルを選んだ状態で割当て画面へ移り、自課担当にする
+  await page.getByTestId('unconfirmed-list').getByRole('button', { name: /基本情報 D9/ }).click();
+  await expect(page.locator('.sheet-tabs [role=tab][aria-selected=true]')).toContainText('基本情報');
+  await expect(page.locator('#sel-panel h2')).toContainText('基本情報 D9');
+  await expect(page.locator('#assign-grid td[data-ref=D9]')).toHaveClass(/sel/);
+  await page.locator('#sel-panel').getByRole('button', { name: /自課（デジタル推進課）が回答する/ }).click();
+  await expect(page.getByTestId('unconfirmed-count')).toHaveText('0');
+  await expect(page.getByTestId('self-count')).toHaveText('6');
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await expect(page.locator('#request-text')).toBeVisible();
+
+  // 受付開始後に担当未確認へ戻すと、回答・進捗・出力の対象から外れ、理由が表示される。再読み込み後も未確認のまま
+  await tab(page, '① 割当て');
+  await page.locator('.sheet-tabs [role=tab]', { hasText: '取組状況' }).click();
+  await page.fill('#range-input', 'C5');
+  await page.getByRole('button', { name: '選択', exact: true }).click();
+  await page.locator('#sel-panel').getByRole('button', { name: '担当未確認に戻す' }).click();
+  await expect(page.getByTestId('last-change')).toContainText('担当未確認');
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByTestId('unconfirmed-count')).toHaveText('1');
+  await tab(page, '③ 進捗・集約');
+  await expect(page.getByTestId('progress-unconfirmed')).toContainText('取組状況 C5');
+  await expect(page.getByTestId('progress').locator('tr', { hasText: '市民課' })).toContainText('0 / 5');
+  await tab(page, '④ 確認用Excel');
+  await expect(page.locator('table.tbl tr', { hasText: '取組状況 C5' }).first()).toContainText('担当未確認');
+  await pickDept(page, '市民課');
+  await expect(field(page, '取組状況!C5')).toHaveCount(0);
+});
+
+test('旧形式で受付開始済みの保存データは、空の担当を自課担当に移行し、回答・提出値を保つ', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await tab(page, '③ 進捗・集約');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await expect(page.getByTestId('progress').locator('tr', { hasText: 'デジタル推進課' }).locator('.badge')).toHaveText('提出済み');
+  // 旧形式に戻す：担当の持ち方の版を消し、自課の項目を空の担当にする
+  await page.evaluate(() => {
+    const key = 'inquiry-workflow-poc/v1';
+    const st = JSON.parse(localStorage.getItem(key));
+    delete st.ownerModel;
+    delete st.ownerMigration;
+    for (const it of Object.values(st.items)) if (it.depts.length === 1 && it.depts[0] === 'dx') it.depts = [];
+    localStorage.setItem(key, JSON.stringify(st));
+  });
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByTestId('owner-migration')).toContainText('6項目を自課担当として移行しました');
+  await expect(page.getByTestId('unconfirmed-count')).toHaveText('0');
+  await expect(page.getByTestId('self-count')).toHaveText('6');
+  await tab(page, '③ 進捗・集約');
+  const dx = page.getByTestId('progress').locator('tr', { hasText: 'デジタル推進課' });
+  await expect(dx.locator('.badge')).toHaveText('提出済み');
+  await expect(dx).toContainText('6 / 6');
+  await tab(page, '④ 確認用Excel');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '団体コード' })).toContainText('012345');
+  // 案内を閉じても、再読み込みで移行し直さない
+  await tab(page, '① 割当て');
+  await page.getByRole('button', { name: '確認した（この案内を閉じる）' }).click();
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByTestId('owner-migration')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__poc.S.state.ownerModel)).toBe(2);
 });

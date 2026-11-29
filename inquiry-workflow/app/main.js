@@ -200,8 +200,8 @@ const actions = {
     const depts = el.dataset.dept ? [el.dataset.dept] : [];
     const n = withChange(() => M.assign(S.state, keys, depts));
     S.ui.sel = null;
-    commit(`割当て ${n}項目 → ${depts.length ? M.deptName(depts[0]) : '未割当て'}`);
-    toast(`${n}項目を${depts.length ? `${M.deptName(depts[0])}に割り当てました` : '未割当て（自課）に戻しました'}${changeNote()}`);
+    commit(`割当て ${n}項目 → ${depts.length ? M.deptName(depts[0]) : '担当未確認'}`);
+    toast(`${n}項目を${depts.length ? `${M.deptName(depts[0])}${depts[0] === M.COORDINATOR ? '（自課）' : ''}に割り当てました` : '担当未確認に戻しました（どの課の回答対象にもなりません）'}${changeNote()}`);
   },
   'assign-multi': () => {
     const depts = [...app.querySelectorAll('input[name=multi]:checked')].map((x) => x.value);
@@ -225,7 +225,23 @@ const actions = {
     const { cells, ranges } = applySampleAssignment(S.state);
     commit(`例の割当てを適用（${cells}セル・${ranges}範囲）`);
   },
-  open: () => { S.state.inquiry.opened = true; commit('回答の受付を始める'); },
+  open: () => {
+    // ボタンの表示だけでなく、ここでも担当未確認が残っていないかを確かめる
+    const r = M.openInquiry(S.state);
+    if (!r.ok) { render(); return toast(`まだ受付を始められません：${r.blockers.join('。')}`); }
+    commit('回答の受付を始める');
+  },
+  // 担当未確認の一覧などから、原票の該当シート・セルを選んだ状態で割当て画面を開く
+  'goto-item': (el) => {
+    const it = S.state.items[el.dataset.key];
+    if (!it) return;
+    Object.assign(S.ui, { role: 'coordinator', tab: 'assign', sheet: it.sheet, lastChange: null,
+      sel: { sheet: it.sheet, c1: it.col, r1: it.row, c2: it.col, r2: it.row } });
+    render();
+    app.querySelector(`#assign-grid td[data-ref="${CSS.escape(it.cell)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+    document.querySelector('#sel-panel')?.scrollIntoView({ block: 'nearest' });
+  },
+  'dismiss-migration': () => { S.state.ownerMigration = null; commit('担当の移行の案内を閉じる'); },
   copy: async (el) => {
     const url = answerUrl();
     const text = el.dataset.copy === 'request' ? M.requestText(S.state, url)
@@ -523,6 +539,7 @@ function exportXlsx() {
 if (load() && S.state.inquiry) {
   // 非表示シートの対応前に登録した状態が保存されていたら、非表示シートの項目を対象から外す
   const removed = M.removeItemsOutsideSheets(S.state, layout().sheets.map((s) => s.name));
+  if (S.ui.ownerMigrated && !removed) persist(); // 担当の持ち方を新しい形式で保存し直す（再読み込みで移行し直さない）
   if (removed) {
     persist();
     setTimeout(() => toast(`非表示シートにあった ${removed}項目を、回答・割当ての対象から外しました`), 0);

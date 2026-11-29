@@ -24,10 +24,13 @@ export const deptBadge = (state, dept) => `<span class="badge st-${M.deptStatus(
 /** 項目の位置と見出し（「取組状況 C9 問4 …」）。 */
 export const itemPlace = (it) => `${it.sheet} ${it.cell}　${it.label}`;
 
-/** 項目を担当課の短い名前で表す（色だけに頼らない）。 */
+/** 項目を担当課の短い名前で表す（色だけに頼らない）。担当未確認・自課担当・他課担当・複数課担当を区別する。 */
 export function ownerChip(item) {
-  if (!item.depts.length) return '<span class="chip c-none">未割当</span>';
-  if (item.depts.length > 1) return `<span class="chip c-multi">複数${item.depts.length}課</span>`;
+  if (!item.depts.length) return '<span class="chip c-none" title="担当未確認（どの課の回答対象でもありません）">未確認</span>';
+  if (item.depts.length > 1) {
+    const self = item.depts.includes(M.COORDINATOR);
+    return `<span class="chip c-multi" title="${esc(item.depts.map(M.deptName).join('・'))}">複数${item.depts.length}課${self ? '（自課含む）' : ''}</span>`;
+  }
   const d = M.DEPTS.find((x) => x.id === item.depts[0]);
   return `<span class="chip c-${d.id}">${esc(d.short)}</span>`;
 }
@@ -79,8 +82,9 @@ export function gridHtml(sheet, opt = {}) {
 }
 
 export const legendHtml = () => `<p class="legend">
-  ${M.DEPTS.filter((d) => d.id !== M.COORDINATOR).map((d) => `<span class="chip c-${d.id}">${esc(d.short)}</span>`).join('')}
-  <span class="chip c-multi">複数課</span><span class="chip c-none">未割当</span>＝入力セル（未割当ては自課で回答）
+  ${M.DEPTS.map((d) => `<span class="chip c-${d.id}">${esc(d.short)}</span>`).join('')}
+  <span class="chip c-multi">複数課</span>＝入力セル（「自課」＝${esc(M.deptName(M.COORDINATOR))}が回答）
+  <span class="chip c-none">未確認</span>＝担当未確認（どの課にも依頼されません。受付開始前に担当を決めるか、入力不要にします）
   <span class="fxm">数式</span>＝数式セル（書き込まない）
   <span class="orig">原票の内容</span>＝原票に元からある文字・数値（割り当てても変わらず、回答がなければそのまま残ります）</p>`;
 
