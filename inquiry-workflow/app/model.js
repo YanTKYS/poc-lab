@@ -327,23 +327,28 @@ export function pasteRange(state, dept, table, r0, c0, matrix, now = Date.now())
   }));
   const errors = entries.map((e) => ({ key: e.key, p: parsed(state, state.items[e.key], dept), raw: e.after.raw }))
     .filter((x) => x.p.state === 'error').map((x) => ({ key: x.key, raw: x.raw, error: x.p.error }));
+  // 貼り付け直後の課の状態を記録する。貼り付け自体で状態が変わること（再提出待ち→提出済み等）はあるので、
+  // 取り消せるかは「貼り付けの前」ではなく「貼り付け直後」と比べて判定する
   const undo = entries.length ? {
     dept, inquiry: state.inquiry, entries, at: now,
+    status: deptStatus(state, dept),
     submittedAt: state.submitted[dept] ?? null,
+    submission: state.submittedAnswers?.[dept] ?? null,
     returned: [...returned].sort().join(','),
   } : null;
   return { total, applied: entries.length, skipped, errors, undo };
 }
 
 /**
- * 直前の範囲貼り付けを取り消す。貼り付けた欄が貼り付け直後の値のまま、かつ同じ照会・同じ課で提出状態・差戻しが変わっていないときだけ、
- * 貼り付け前の状態（未入力・該当なしを含む）に戻す。ほかの欄は変えない。
+ * 直前の範囲貼り付けを取り消す。貼り付けた欄が貼り付け直後の値のまま、かつ同じ照会・同じ課で、課の状態・提出値・提出日時・差戻しが
+ * 貼り付け直後から変わっていないときだけ、貼り付け前の状態（未入力・該当なしを含む）に戻す。ほかの欄・提出値は変えない。
  */
 export function undoPaste(state, undo) {
   const stale = (reason) => ({ ok: false, reason });
   if (!undo || undo.inquiry !== state.inquiry) return stale('取り消せる貼り付けがありません');
   const { dept } = undo;
-  if ((state.submitted[dept] ?? null) !== undo.submittedAt || [...openReturns(state, dept).map((r) => r.key)].sort().join(',') !== undo.returned || lockedNow(state, dept)) {
+  if ((state.submitted[dept] ?? null) !== undo.submittedAt || (state.submittedAnswers?.[dept] ?? null) !== undo.submission
+    || [...openReturns(state, dept).map((r) => r.key)].sort().join(',') !== undo.returned || deptStatus(state, dept) !== undo.status) {
     return stale('提出状態や差戻しが変わったため、取り消せません');
   }
   for (const e of undo.entries) {

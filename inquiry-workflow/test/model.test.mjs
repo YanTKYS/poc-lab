@@ -944,3 +944,37 @@ test('範囲貼り付けの取り消しは直前の1回だけ。その後の入�
   assert.equal(M.undoPaste(state, res.undo).ok, false);
   assert.equal(raw(state, FAC('C5')).raw, '5');
 });
+
+test('貼り付け自体で「再提出待ち」から「提出済み」に戻っても、直後なら取り消せる。提出値は変わらず、後続の操作では取り消せない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shisetsu'], 1000);
+  // 1項目を差し戻し、別の項目の下書きを直し、差戻し対象を他課へ移す → 未提出の修正だけが残り「再提出待ち」
+  M.returnItem(state, FAC('E7'), 'shisetsu', '確認してください', 2000);
+  M.setAnswer(state, FAC('D5'), 'shisetsu', '999');
+  M.assign(state, [FAC('E7')], ['zeimu'], 3000);
+  assert.equal(M.deptStatus(state, 'shisetsu'), 'modified');
+  const submittedAfterSetup = JSON.stringify(state.submittedAnswers.shisetsu);
+
+  // 前回提出時と同じ値（300）を貼り付けると、未提出の修正がなくなり、貼り付け自体で「提出済み」に戻る
+  const res = M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 1, [['300']]);
+  assert.equal(res.applied, 1);
+  assert.equal(M.deptStatus(state, 'shisetsu'), 'submitted');
+  assert.deepEqual(M.undoPaste(state, res.undo), { ok: true, restored: 1 });
+  assert.equal(raw(state, FAC('D5')).raw, '999');
+  assert.equal(M.deptStatus(state, 'shisetsu'), 'modified');
+  assert.equal(JSON.stringify(state.submittedAnswers.shisetsu), submittedAfterSetup, '提出値は変わらない');
+
+  // 貼り付け直後に別の操作（入力・提出・取消し）があれば、状態が同じに見えても取り消せない
+  for (const act of [
+    (st) => M.setAnswer(st, FAC('C5'), 'shisetsu', '1'),
+    (st) => { M.submit(st, 'shisetsu', 9000); },
+    (st) => { M.withdraw(st, 'shisetsu'); },
+  ]) {
+    const copy = JSON.parse(JSON.stringify(state));
+    copy.inquiry.opened = true;
+    const r = M.pasteRange(copy, 'shisetsu', facilityTable(copy), 0, 1, [['300']]);
+    assert.equal(M.deptStatus(copy, 'shisetsu'), 'submitted');
+    act(copy);
+    assert.equal(M.undoPaste(copy, r.undo).ok, false);
+  }
+});
