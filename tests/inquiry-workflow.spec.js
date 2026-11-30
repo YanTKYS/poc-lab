@@ -946,3 +946,68 @@ test('旧形式で受付開始済みの保存データは、空の担当を自�
   await expect(page.getByTestId('owner-migration')).toHaveCount(0);
   expect(await page.evaluate(() => window.__poc.S.state.ownerModel)).toBe(2);
 });
+
+// ---- 複数課項目の内訳から課ごとに差し戻す（Issue #36） ----
+test('複数課項目（問12）の内訳から市民課だけを差し戻し、再提出後に確定し直して出力する', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await tab(page, '③ 進捗・集約');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await page.selectOption('#filter', 'all');
+  const multi16 = () => page.getByTestId('review').locator('tr', { hasText: '問12' });
+  const part = (dept) => multi16().locator(`li[data-part=${dept}]`);
+  await multi16().getByRole('button', { name: /合計 3＋2＝5 を採用/ }).click();
+  await multi16().getByRole('button', { name: 'この値で確定' }).click();
+  await expect(multi16()).toContainText('確定済み');
+  const zeimuRow = page.getByTestId('progress').locator('tr', { hasText: '税務課' });
+  const zeimuBefore = await zeimuRow.textContent();
+
+  // 1. 市民課の内訳からだけ差し戻す（対象の項目・課をダイアログで示す。やめると何も変わらない）
+  await part('shimin').getByRole('button', { name: 'この課に差し戻す' }).click();
+  await expect(page.locator('#dlg')).toContainText('取組状況 C16');
+  await expect(page.getByTestId('return-dept')).toHaveText('市民課');
+  await expect(page.getByTestId('return-scope')).toContainText('税務課の提出値・提出状態は変わりません');
+  await page.getByRole('button', { name: 'やめる' }).click();
+  expect(await page.evaluate(() => window.__poc.S.state.returns.length)).toBe(0);
+  await part('shimin').getByRole('button', { name: 'この課に差し戻す' }).click();
+  await page.fill('#return-reason', '窓口数を再確認してください');
+  await page.getByRole('button', { name: '差し戻す', exact: true }).click();
+  await expect(part('shimin')).toContainText('差戻し中（未解消）：窓口数を再確認してください');
+  await expect(part('shimin').getByRole('button', { name: 'この課に差し戻す' })).toHaveCount(0);
+  await expect(part('zeimu')).not.toContainText('差戻し');
+  await expect(part('zeimu').getByRole('button', { name: 'この課に差し戻す' })).toBeVisible();
+  await expect(page.getByTestId('progress').locator('tr', { hasText: '市民課' }).locator('.badge')).toHaveText('差戻し');
+  await expect(zeimuRow).toHaveText(zeimuBefore);
+
+  // 2. 市民課が4に直しても、再提出までは提出値3。確定値5は出力を保留し、待っている課が分かる
+  await pickDept(page, '市民課');
+  const returned = page.locator('.returns');
+  await expect(returned).toContainText('窓口数を再確認してください');
+  await returned.locator('[data-key="取組状況!C16"]').fill('4');
+  await field(page, '取組状況!C5').fill('99');
+  await role(page, 'とりまとめ部署');
+  await tab(page, '④ 確認用Excel');
+  await expect(page.locator('table.tbl tr', { hasText: '取組状況 C16' }).first()).toContainText('待っている課：市民課（この項目を差戻し中）');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '問1 オンライン申請に対応している手続の数 ／ 回答' })).toContainText('12');
+
+  // 3. 市民課の再提出で合計候補は6。確定値5は再確定まで出力せず、6で確定し直すと出力する
+  await pickDept(page, '市民課');
+  await submitDept(page, '再提出する');
+  await role(page, 'とりまとめ部署');
+  await tab(page, '③ 進捗・集約');
+  await page.selectOption('#filter', 'all');
+  await expect(zeimuRow.locator('.badge')).toHaveText('提出済み');
+  await expect(multi16()).toHaveAttribute('data-final-status', 'stale');
+  await expect(part('shimin')).toContainText('再提出で修正（3 → 4）');
+  await part('shimin').locator('summary', { hasText: '履歴' }).click();
+  await expect(part('shimin').locator('.hist')).toContainText('窓口数を再確認してください');
+  await multi16().getByRole('button', { name: /合計 4＋2＝6 を採用/ }).click();
+  await multi16().getByRole('button', { name: 'この値で確定し直す' }).click();
+  await tab(page, '④ 確認用Excel');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '問12' })).toContainText('6');
+});

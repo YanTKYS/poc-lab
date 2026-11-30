@@ -306,7 +306,25 @@ const snapshot = (state, key, dept) => {
 };
 
 /** とりまとめ部署が、ある課のある項目を差し戻す。 */
+/**
+ * その課・項目を差し戻せない理由（空なら差し戻せる）。単独担当・複数課項目の課ごとの内訳で共通に使う。
+ * 差し戻せるのは、担当課で、提出値が記録されていて（任意で提出時に空欄だった場合も含む）、同じ課・項目の差戻しが未解消でないとき。
+ */
+export function returnBlocker(state, key, dept) {
+  const item = state.items[key];
+  if (!item) return '項目がありません';
+  if (isUnconfirmed(item)) return '担当未確認の項目は差し戻せません';
+  if (!ownersOf(item).includes(dept)) return `${deptName(dept)}はこの項目の担当ではありません`;
+  if (submittedAnswerOf(state, key, dept) === undefined) return `${deptName(dept)}のこの項目には提出値がありません（未提出・追加直後など）`;
+  if (openReturns(state, dept).some((r) => r.key === key)) return `${deptName(dept)}のこの項目は、すでに差戻し中です`;
+  return '';
+}
+/** 差戻しの記録（課・項目ごと）。新しい順。 */
+export const returnsOf = (state, key, dept) => state.returns.filter((r) => r.key === key && r.dept === dept).reverse();
+
+/** とりまとめ部署が、ある課のある項目を差し戻す。差し戻せないとき（returnBlocker）は何もせず null を返す。 */
 export function returnItem(state, key, dept, reason, now = Date.now()) {
+  if (returnBlocker(state, key, dept)) return null;
   const rec = { id: `r${state.returns.length + 1}`, key, dept, reason: String(reason).trim(), at: now, resolved: false, resolvedAt: null, reply: '', before: snapshot(state, key, dept), after: null };
   state.returns.push(rec);
   return rec;
@@ -529,10 +547,22 @@ export function setFinal(state, key, raw, by = 'manual', now = Date.now()) {
 }
 export const clearFinal = (state, key) => delete state.finals[key];
 
+/** 複数課項目で、有効な提出値を待っている課と、その理由（差戻し中・未提出など）。 */
+export function waitingOwners(state, item) {
+  return ownersOf(item).filter((d) => !hasFinalBasis(state, item, d)).map((d) => {
+    const status = deptStatus(state, d);
+    const returned = openReturns(state, d).some((r) => r.key === item.key);
+    const why = returned ? 'この項目を差戻し中'
+      : status === 'resubmit' ? '前回提出値を確認できないため再提出が必要'
+        : ['returned', 'additional', 'modified'].includes(status) ? `再提出待ち（${resubmitReason(state, d)}）`
+          : submittedAnswerOf(state, item.key, d) === undefined ? (state.submitted[d] ? '提出値なし（追加回答待ち）' : '未提出') : STATUS[status];
+    return { dept: d, why };
+  });
+}
 function pendingFinalReason(state, item, status) {
-  const legacy = ownersOf(item).filter((dept) => needsResubmission(state, dept));
-  if (!legacy.length) return FINAL_WHY[status];
-  return `${FINAL_WHY[status]}。${legacy.map(deptName).join('・')}は前回提出値を確認できないため再提出が必要`;
+  const waiting = waitingOwners(state, item);
+  if (status !== 'waiting' && status !== 'none' || !waiting.length) return FINAL_WHY[status];
+  return `${FINAL_WHY[status]}。待っている課：${waiting.map((w) => `${deptName(w.dept)}（${w.why}）`).join('、')}`;
 }
 
 /**
