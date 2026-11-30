@@ -182,6 +182,9 @@ table.grid { border-collapse: collapse; table-layout: fixed; font-size: .82rem; 
 .num-in input { text-align: right; }
 .unit { color: var(--muted); }
 .tbl-in-wrap { overflow-x: auto; }
+.tbl-error-list { margin: 4px 0 0; padding-left: 1.2em; }
+.tbl-error-list li { margin: 2px 0; }
+.paste-result .alert, .tbl-errors .alert { margin: 8px 0; }
 .tbl-in td { padding: 0; position: relative; }
 .tbl-in td input { width: 100%; border: 0; border-radius: 0; text-align: right; min-height: 40px; padding: 6px 10px; background: #fff; }
 .tbl-in td input:focus { outline: 3px solid var(--focus); outline-offset: -3px; }

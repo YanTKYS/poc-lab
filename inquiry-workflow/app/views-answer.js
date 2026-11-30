@@ -106,6 +106,46 @@ function questionHtml(st, q, dept, locked, returnedKeys, addedKeys) {
   </article>`;
 }
 
+/** 数値回答表で入力に誤りのある欄の一覧（具体的な理由と、その欄への移動付き）。keys は表の欄のキー。 */
+export function tableErrorsHtml(st, dept, keys) {
+  const rows = keys.map((k) => st.items[k]).filter(Boolean).map((it) => ({ it, p: M.parsed(st, it, dept) })).filter((x) => x.p.state === 'error');
+  if (!rows.length) return '';
+  return `<div class="alert error" role="alert"><strong>入力に誤りのある欄 ${rows.length}件</strong>（値は下書きとして残っています。直すと、この一覧から消えます）
+    <ul class="tbl-error-list">${rows.map(({ it, p }) => `<li><button type="button" class="link" data-act="focus-cell" data-item="${esc(it.key)}">${esc(it.rowLabel)}／${esc(it.colLabel)}（${esc(it.sheet)} ${esc(it.cell)}）</button>：値「${esc(M.answerOf(st, it.key, dept)?.raw ?? '')}」は${esc(p.error)}</li>`).join('')}</ul></div>`;
+}
+
+const SKIP_ORDER = ['outside', 'noField', 'locked', 'returned'];
+/** 「4セル中1セル反映・3セルは表外」のような結果の見出し。 */
+export function pasteHead(r) {
+  const skippedParts = SKIP_ORDER.filter((k) => r.skipped[k]).map((k) => `${r.skipped[k]}セルは${M.PASTE_SKIP[k]}`);
+  return `${r.total}セル中${r.applied}セル反映${skippedParts.length ? `・${skippedParts.join('・')}` : ''}${r.errors.length ? `（うち入力エラー${r.errors.length}セル）` : ''}`;
+}
+/** 範囲貼り付けの結果（表の近くに出す）。S.ui.pasteResult が、この表のシートのときだけ。 */
+export function pasteResultHtml(sheet) {
+  const r = S.ui.pasteResult;
+  if (!r || r.sheet !== sheet || r.dept !== S.ui.dept) return '';
+  if (r.rejected === 'filtered') {
+    return `<div class="alert warn" role="status" data-testid="paste-result"><strong>貼り付けは反映していません。</strong>
+      「未入力・誤りだけ表示」で表が絞り込まれており、貼り付けた値が別の欄にずれるおそれがあるためです。すべての項目を表示して、もう一度貼り付けてください。
+      <div class="btn-row"><button type="button" data-act="show-all">すべての項目を表示する</button></div></div>`;
+  }
+  if (r.status === 'undone') {
+    return `<div class="alert ok" role="status" data-testid="paste-result"><strong>直前の貼り付けを取り消しました。</strong>${r.undoneCount}欄を貼り付け前の状態（未入力・該当なしを含む）に戻しました。${r.saved === false ? '<br><strong>ただし、保存できていません（再読み込みすると入力が失われます）。</strong>' : ''}</div>`;
+  }
+  const skippedParts = SKIP_ORDER.filter((k) => r.skipped[k]);
+  const head = pasteHead(r);
+  const lines = [];
+  if (!r.applied) lines.push('反映されたセルがないため、入力は何も変更していません。');
+  if (r.errors.length) lines.push(`<strong>うち入力エラー ${r.errors.length}セル</strong>（反映したセル数に含みます。値は下書きとして残っています。理由は上の一覧で確認し、直してください）`);
+  if (r.skipped.outside) lines.push('表の外にはみ出した値は入れていません。後ろの欄へずらして入れることもしていません。');
+  if (r.saved === false) lines.push('<strong>反映しましたが、保存できていません（再読み込みすると入力が失われます）。</strong>');
+  const warn = r.errors.length || skippedParts.length || r.saved === false;
+  const undo = r.status === 'undoable' && S.ui.pasteUndo ? '<div class="btn-row"><button type="button" data-act="undo-paste">直前の貼り付けを取り消す</button></div>'
+    : r.applied ? '<p class="hint">その後に入力・提出などの操作があったため、この貼り付けは取り消せません（取り消せるのは直前の貼り付け1回だけです）。</p>' : '';
+  return `<div class="alert ${warn ? 'warn' : 'ok'}" role="status" data-testid="paste-result"><strong data-testid="paste-summary">貼り付け結果：${esc(head)}</strong>
+    ${lines.map((l) => `<p class="hint">${l}</p>`).join('')}${undo}</div>`;
+}
+
 function tableHtml(st, g, dept, locked, returnedKeys, addedKeys) {
   let hasOrig = false;
   const byPos = new Map(g.list.map((it) => [`${it.row}:${it.col}`, it]));
@@ -132,7 +172,9 @@ function tableHtml(st, g, dept, locked, returnedKeys, addedKeys) {
     return `<tr><th scope="row">${esc(rowItem?.rowLabel || r)}</th>${cells}</tr>`;
   }).join('');
   return `<div class="tbl-in-wrap"><table class="tbl tbl-in" data-sheet="${esc(g.sheet)}"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
-  <p class="hint">表の欄はExcelと同じように扱えます：Excelの範囲をコピーして左上の欄に貼り付けると、まとめて入ります。Enterで下の欄へ移ります。該当がない欄は「-」と入力してください。</p>
+  <div class="tbl-errors" data-sheet="${esc(g.sheet)}" data-testid="tbl-errors">${tableErrorsHtml(st, dept, g.list.map((it) => it.key))}</div>
+  <div class="paste-result" data-sheet="${esc(g.sheet)}">${pasteResultHtml(g.sheet)}</div>
+  <p class="hint">表の欄はExcelと同じように扱えます：Excelの範囲をコピーして貼り付けたい欄（左上の欄など）を選んで貼り付けると、位置どおりにまとめて入ります（表の外・入力できない欄は飛ばし、結果を下に表示します）。Enterで下の欄へ移ります。該当がない欄は「-」と入力してください。</p>
   ${hasOrig ? '<p class="hint" data-testid="orig-hint">欄の中の<span class="orig-ph">薄い文字</span>は、原票に元からある記入例・既存値です（入力済みではありません。回答しなければ、原票のままです）。</p>' : ''}`;
 }
 

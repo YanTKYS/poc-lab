@@ -835,3 +835,146 @@ test('提出値がない・担当外・担当未確認の課・項目は差し�
   assert.match(M.returnBlocker(state, '取組状況!C5', 'shimin'), /担当未確認/);
   assert.equal(state.returns.length, 0);
 });
+
+// ---- Excel範囲貼り付けの反映結果と取り消し（#38） ---------------------------------
+const facilityTable = (state) => ({ rows: [5, 6, 7, 8, 9], cols: [3, 4, 5, 6], list: M.itemsOf(state, 'shisetsu').filter((it) => it.sheet === '施設別実績') });
+const raw = (state, key) => M.answerOf(state, key, 'shisetsu');
+const FAC = (cell) => `施設別実績!${cell}`;
+
+test('範囲貼り付け：右下に2×2を貼ると1セルだけ反映し、表外の3セルは飛ばして後ろの欄へずらさない。取り消しで元に戻る', () => {
+  const { state } = opened();
+  M.setAnswer(state, FAC('F9'), 'shisetsu', '41000');
+  const before = JSON.stringify(state.answers);
+  const res = M.pasteRange(state, 'shisetsu', facilityTable(state), 4, 3, [['1', '2'], ['3', '4']]);
+  assert.deepEqual([res.total, res.applied, res.skipped, res.errors], [4, 1, { outside: 3, noField: 0, locked: 0, returned: 0 }, []]);
+  assert.equal(raw(state, FAC('F9')).raw, '1');
+  assert.equal(M.answerOf(state, FAC('E9'), 'shisetsu'), null, '飛ばした値を左・上の欄へずらさない');
+  assert.equal(M.undoPaste(state, res.undo).ok, true);
+  assert.equal(JSON.stringify(state.answers), before, '元の F9 の状態（値・更新時刻）に戻る');
+});
+
+test('範囲貼り付け：数値・空欄・該当なし・不正な値が混在しても位置どおりに入り、エラー件数と理由が分かり、取り消しで空欄・該当なしも復元する', () => {
+  const { state } = opened();
+  M.setAnswer(state, FAC('C5'), 'shisetsu', '1');
+  M.setNA(state, FAC('D5'), 'shisetsu', true);
+  M.setAnswer(state, FAC('F5'), 'shisetsu', '9');
+  M.setAnswer(state, FAC('E6'), 'shisetsu', '8');
+  const before = JSON.parse(JSON.stringify(state.answers));
+  const res = M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 0, [['１００', '-', '12,O00', ''], ['5', 'x', '', '7']]);
+  assert.deepEqual([res.total, res.applied, res.errors.length], [8, 8, 2]);
+  assert.deepEqual(res.errors.map((e) => [e.key, e.raw, e.error]), [[FAC('E5'), '12,O00', '数値で入力してください'], [FAC('D6'), 'x', '数値で入力してください']]);
+  assert.deepEqual(['C5', 'D5', 'E5', 'F5', 'C6', 'D6', 'E6', 'F6'].map((c) => M.parsed(state, state.items[FAC(c)], 'shisetsu').state),
+    ['ok', 'na', 'error', 'empty', 'ok', 'error', 'empty', 'ok']);
+  assert.equal(raw(state, FAC('C5')).raw, '１００', '入力された文字は下書きにそのまま残す');
+  assert.equal(M.progress(state, 'shisetsu').errors.length, 2, '提出前の検証でもエラーになる');
+  assert.equal(M.submit(state, 'shisetsu').ok, false);
+  // 取り消し：貼り付け前の値・該当なし・未入力に戻る
+  assert.deepEqual(M.undoPaste(state, res.undo), { ok: true, restored: 8 });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.answers)), before);
+  assert.equal(M.progress(state, 'shisetsu').errors.length, 0);
+  // 全範囲の貼り付け（左上から5×4）も従来どおり入る
+  const full = M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 0, Array.from({ length: 5 }, (_, r) => Array.from({ length: 4 }, (_, c) => String(r * 10 + c))));
+  assert.deepEqual([full.total, full.applied, full.errors.length], [20, 20, 0]);
+  assert.equal(raw(state, FAC('F9')).raw, '43');
+});
+
+test('範囲貼り付け：入力欄がない位置・差戻し中の欄・提出済みでロック中の課は飛ばして理由を数え、前回提出値は変わらない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shisetsu'], 1000);
+  const table = () => facilityTable(state);
+  // 提出済み（ロック中）：何も反映しない。取り消しの記録も作らない
+  const locked = M.pasteRange(state, 'shisetsu', table(), 0, 0, [['1', '2'], ['3', '4']]);
+  assert.deepEqual([locked.applied, locked.skipped.locked, locked.undo], [0, 4, null]);
+
+  // 差戻し中：差し戻した欄は飛ばす。差戻し中の課の他の欄には入る（下書き）
+  M.returnItem(state, FAC('E7'), 'shisetsu', '確認してください', 2000);
+  M.removeItems(state, [FAC('F7')]); // 入力欄のない位置（この準備のあとの提出値・出力を基準にする）
+  const submittedBefore = JSON.stringify(state.submittedAnswers.shisetsu);
+  const writesBefore = JSON.stringify(M.outputPlan(state).writes);
+  const res = M.pasteRange(state, 'shisetsu', table(), 2, 2, [['1', '2', '3', '4']]); // E7（差戻し中）・F7（入力欄なし）・表外2セル
+  assert.deepEqual([res.total, res.applied, res.skipped], [4, 0, { outside: 2, noField: 1, locked: 0, returned: 1 }]);
+  const res2 = M.pasteRange(state, 'shisetsu', table(), 2, 0, [['10', '20', '30', '40']]);
+  assert.deepEqual([res2.applied, res2.skipped.returned, res2.skipped.noField], [2, 1, 1]);
+  assert.equal(raw(state, FAC('C7')).raw, '10');
+  assert.equal(raw(state, FAC('D7')).raw, '20');
+  assert.equal(raw(state, FAC('E7')).raw, String(answers.find((a) => a.sheet === '施設別実績' && a.cell === 'E7').value), '差戻し中の欄は変えない');
+  // 提出値・確認用Excelへの採用値は、貼り付けでも取り消しでも変わらない
+  const unchanged = () => {
+    assert.equal(JSON.stringify(state.submittedAnswers.shisetsu), submittedBefore);
+    assert.equal(JSON.stringify(M.outputPlan(state).writes), writesBefore);
+  };
+  unchanged();
+  assert.equal(M.undoPaste(state, res2.undo).ok, true);
+  assert.equal(raw(state, FAC('C7')).raw, String(answers.find((a) => a.sheet === '施設別実績' && a.cell === 'C7').value), '取り消しで貼り付け前の下書きに戻る');
+  unchanged();
+  assert.equal(res.undo, null, '何も反映しなかった貼り付けは取り消しの記録を作らない');
+});
+
+test('範囲貼り付けの取り消しは直前の1回だけ。その後の入力・提出・差戻し・担当変更があれば取り消せず、後から入れた値を上書きしない', () => {
+  const setup = () => {
+    const { state } = opened();
+    const res = M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 0, [['1', '2'], ['3', '4']]);
+    return { state, res };
+  };
+  // 貼り付けた欄を後から直した → 取り消せず、直した値は残る
+  let { state, res } = setup();
+  M.setAnswer(state, FAC('D6'), 'shisetsu', '99');
+  assert.equal(M.undoPaste(state, res.undo).ok, false);
+  assert.equal(raw(state, FAC('D6')).raw, '99');
+  assert.equal(raw(state, FAC('C5')).raw, '1', '何も戻さない');
+  // 提出された → 取り消せない
+  ({ state, res } = setup());
+  applySampleAnswers(state, answers, ['shisetsu']);
+  M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 0, [['1']]);
+  res = M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 0, [['7']]);
+  assert.equal(M.submit(state, 'shisetsu', 1000).ok, true);
+  assert.equal(M.undoPaste(state, res.undo).ok, false);
+  assert.equal(raw(state, FAC('C5')).raw, '7');
+  // 担当変更・別の照会 → 取り消せない
+  ({ state, res } = setup());
+  M.assign(state, [FAC('C5')], ['zeimu']);
+  assert.equal(M.undoPaste(state, res.undo).ok, false);
+  ({ state, res } = setup());
+  state.inquiry = { ...state.inquiry };
+  assert.equal(M.undoPaste(state, res.undo).ok, false);
+  // 同じ記録で2回は取り消せない（1回目で値が戻るため）
+  ({ state, res } = setup());
+  assert.equal(M.undoPaste(state, res.undo).ok, true);
+  M.setAnswer(state, FAC('C5'), 'shisetsu', '5');
+  assert.equal(M.undoPaste(state, res.undo).ok, false);
+  assert.equal(raw(state, FAC('C5')).raw, '5');
+});
+
+test('貼り付け自体で「再提出待ち」から「提出済み」に戻っても、直後なら取り消せる。提出値は変わらず、後続の操作では取り消せない', () => {
+  const { state } = opened();
+  applySampleSubmissions(state, answers, ['shisetsu'], 1000);
+  // 1項目を差し戻し、別の項目の下書きを直し、差戻し対象を他課へ移す → 未提出の修正だけが残り「再提出待ち」
+  M.returnItem(state, FAC('E7'), 'shisetsu', '確認してください', 2000);
+  M.setAnswer(state, FAC('D5'), 'shisetsu', '999');
+  M.assign(state, [FAC('E7')], ['zeimu'], 3000);
+  assert.equal(M.deptStatus(state, 'shisetsu'), 'modified');
+  const submittedAfterSetup = JSON.stringify(state.submittedAnswers.shisetsu);
+
+  // 前回提出時と同じ値（300）を貼り付けると、未提出の修正がなくなり、貼り付け自体で「提出済み」に戻る
+  const res = M.pasteRange(state, 'shisetsu', facilityTable(state), 0, 1, [['300']]);
+  assert.equal(res.applied, 1);
+  assert.equal(M.deptStatus(state, 'shisetsu'), 'submitted');
+  assert.deepEqual(M.undoPaste(state, res.undo), { ok: true, restored: 1 });
+  assert.equal(raw(state, FAC('D5')).raw, '999');
+  assert.equal(M.deptStatus(state, 'shisetsu'), 'modified');
+  assert.equal(JSON.stringify(state.submittedAnswers.shisetsu), submittedAfterSetup, '提出値は変わらない');
+
+  // 貼り付け直後に別の操作（入力・提出・取消し）があれば、状態が同じに見えても取り消せない
+  for (const act of [
+    (st) => M.setAnswer(st, FAC('C5'), 'shisetsu', '1'),
+    (st) => { M.submit(st, 'shisetsu', 9000); },
+    (st) => { M.withdraw(st, 'shisetsu'); },
+  ]) {
+    const copy = JSON.parse(JSON.stringify(state));
+    copy.inquiry.opened = true;
+    const r = M.pasteRange(copy, 'shisetsu', facilityTable(copy), 0, 1, [['300']]);
+    assert.equal(M.deptStatus(copy, 'shisetsu'), 'submitted');
+    act(copy);
+    assert.equal(M.undoPaste(copy, r.undo).ok, false);
+  }
+});

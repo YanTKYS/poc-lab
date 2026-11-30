@@ -27,6 +27,8 @@ export const S = {
     savedAt: null, // 最後に保存できた時刻（失敗したときは更新しない）
     saveError: false, // 直近の保存に失敗したか
     lastChange: null, // 直近の受付開始後の変更（割当て画面に表示。保存しない）
+    pasteResult: null, // 直近の表への範囲貼り付けの結果（回答画面の表の近くに表示。保存しない）
+    pasteUndo: null, // 直前の範囲貼り付けを取り消すための記録（1回分だけ。保存しない）
   },
 };
 
@@ -66,7 +68,7 @@ export function save() {
 export function reset() {
   S.state = M.newState();
   S.layout = null;
-  Object.assign(S.ui, { tab: 'assign', sheet: null, sel: null, dept: null, output: null, focusKey: null, saveError: false, lastChange: null });
+  Object.assign(S.ui, { tab: 'assign', sheet: null, sel: null, dept: null, output: null, focusKey: null, saveError: false, lastChange: null, pasteResult: null, pasteUndo: null });
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* 何もしない */ }
 }
 
