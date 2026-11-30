@@ -6,7 +6,7 @@ import * as M from './model.js';
 import { S, zip, load, save, reset, bytesToB64, sourceBytes, layout, answerUrl } from './store.js';
 import { esc, gridHtml, dialogHtml, savedText, deptBadge } from './ui.js';
 import { coordinatorHtml, selPanelHtml, selectedKeys, addSelectedAsInput } from './views-coordinator.js';
-import { answerHtml, precheckHtml, printAnswersHtml } from './views-answer.js';
+import { answerHtml, precheckHtml, printAnswersHtml, groupsFor, tableErrorsHtml, pasteResultHtml, pasteHead } from './views-answer.js';
 import { applySampleAssignment, applySampleSubmissions } from './sample.js';
 
 const SAMPLE = { file: 'fixtures/genpyo.xlsx', title: '地域デジタル化取組状況調査（架空）' };
@@ -34,19 +34,42 @@ function showSaveState() {
   }
 }
 
+// 範囲貼り付けの取り消しは、直前の貼り付け1回だけ。ほかの操作（入力・提出・担当変更など）で無効にする
+const PASTE_ACTIONS = ['表に貼り付け', '貼り付けを取り消す'];
+function invalidatePaste() {
+  if (!S.ui.pasteUndo) return;
+  S.ui.pasteUndo = null;
+  if (S.ui.pasteResult?.status === 'undoable') S.ui.pasteResult.status = 'stale';
+  refreshPasteResults();
+}
+function refreshPasteResults() {
+  app.querySelectorAll('.paste-result').forEach((box) => { box.innerHTML = pasteResultHtml(box.dataset.sheet); });
+}
+/** 数値回答表の「入力に誤りのある欄」の一覧を、いまの回答から作り直す（手入力・貼り付け・修正のどれでも同じ判定）。 */
+function refreshTableErrors() {
+  app.querySelectorAll('.tbl-errors').forEach((box) => {
+    const keys = [...box.parentElement.querySelectorAll('table.tbl-in input[data-key]')].map((i) => i.dataset.key);
+    box.innerHTML = tableErrorsHtml(S.state, S.ui.dept, keys);
+  });
+}
+
 function commit(action) {
+  if (action && !PASTE_ACTIONS.some((p) => action.startsWith(p))) invalidatePaste();
   if (action) log(action);
   // 状態が変わったら、前に出力したファイルは古くなるので表示から外す
   if (!action?.startsWith('確認用Excelを出力') && S.ui.output) {
     if (S.ui.output.url) URL.revokeObjectURL(S.ui.output.url);
     S.ui.output = null;
   }
-  persist();
+  const saved = persist();
   render();
+  return saved;
 }
 
 // ---- 描画 ----------------------------------------------------------------
 function render() {
+  // 課・画面の切替で、貼り付けの結果と取り消しは無効にする
+  if (S.ui.pasteResult && (S.ui.role !== 'answer' || S.ui.pasteResult.dept !== S.ui.dept)) Object.assign(S.ui, { pasteResult: null, pasteUndo: null });
   const keepScroll = window.scrollY;
   document.querySelectorAll('[data-role]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === S.ui.role)));
   document.body.dataset.view = S.ui.role;
@@ -94,7 +117,7 @@ function register(bytes, name, title) {
   }
   M.registerSource(S.state, { title, sourceName: name, sourceB64: bytesToB64(bytes), descriptions: describeCandidates(L) });
   S.layout = L;
-  Object.assign(S.ui, { registerError: null, tab: 'assign', sheet: null, sel: null, output: null, lastChange: null });
+  Object.assign(S.ui, { registerError: null, tab: 'assign', sheet: null, sel: null, output: null, lastChange: null, pasteResult: null, pasteUndo: null });
   if (bad.length) toast(`扱えないシートがあります：${bad.join('、')}`);
   commit(`原票を登録（入力セル候補 ${Object.keys(S.state.items).length}、非表示シート ${L.hiddenSheets.length}）`);
 }
@@ -335,6 +358,26 @@ const actions = {
     openDialog('提出前の確認', body, foot);
   },
   focus: (el) => { closeDialog(); S.ui.onlyMissing = false; S.ui.focusKey = el.dataset.item; render(); },
+  // 表の下の「入力に誤りのある欄」から、その欄へ移る（再描画しない）
+  'focus-cell': (el) => {
+    const input = app.querySelector(`[data-key="${CSS.escape(el.dataset.item)}"]`);
+    if (!input) return;
+    input.scrollIntoView({ block: 'center' });
+    input.focus();
+    input.select?.();
+  },
+  'show-all': () => { S.ui.onlyMissing = false; render(); },
+  'undo-paste': () => {
+    const prev = S.ui.pasteResult;
+    const r = M.undoPaste(S.state, S.ui.pasteUndo);
+    if (!r.ok) { invalidatePaste(); return toast(r.reason); }
+    S.ui.pasteUndo = null;
+    S.ui.pasteResult = { sheet: prev.sheet, dept: prev.dept, status: 'undone', undoneCount: r.restored };
+    const saved = commit(`貼り付けを取り消す ${r.restored}欄`);
+    S.ui.pasteResult.saved = saved;
+    refreshPasteResults();
+    toast(`直前の貼り付けを取り消しました（${r.restored}欄）${saved ? '' : '。保存できていません'}`);
+  },
   submit: () => {
     const returned = M.openReturns(S.state, S.ui.dept).length > 0;
     const re = M.awaitingResubmission(S.state, S.ui.dept);
@@ -391,11 +434,11 @@ function refreshField(key) {
   const badge = app.querySelector('.ans-head .badge');
   const status = M.deptStatus(S.state, dept);
   if (badge && !badge.classList.contains(`st-${status}`)) badge.outerHTML = deptBadge(S.state, dept);
+  refreshTableErrors();
 }
-const NA_WORDS = new Set(['-', '－', 'ー', '―', '該当なし']);
 function setFromInput(el) {
   const key = el.dataset.key;
-  if (el.dataset.table && NA_WORDS.has(el.value.trim())) M.setNA(S.state, key, S.ui.dept, true);
+  if (el.dataset.table && M.NA_WORDS.has(el.value.trim())) M.setNA(S.state, key, S.ui.dept, true);
   else M.setAnswer(S.state, key, S.ui.dept, el.value);
   refreshField(key);
 }
@@ -406,11 +449,13 @@ function wasEmpty(key) {
 app.addEventListener('input', (e) => {
   const el = e.target;
   if (S.ui.role === 'answer' && el.dataset.key) {
+    invalidatePaste();
     const first = wasEmpty(el.dataset.key) && el.value !== '';
     setFromInput(el);
     if (first) log(`入力 ${el.dataset.key}`);
     saveSoon();
   } else if (el.dataset.reply) {
+    invalidatePaste();
     M.replyReturn(S.state, el.dataset.reply, el.value);
     saveSoon();
   }
@@ -422,7 +467,7 @@ app.addEventListener('change', (e) => {
     M.setNA(S.state, el.dataset.na, S.ui.dept, el.checked);
     return commit(`該当なし ${el.checked ? 'ON' : 'OFF'} ${el.dataset.na}`);
   }
-  if (S.ui.role === 'answer' && el.dataset.key && el.tagName === 'SELECT') { setFromInput(el); log(`選択 ${el.dataset.key}`); return saveSoon(); }
+  if (S.ui.role === 'answer' && el.dataset.key && el.tagName === 'SELECT') { invalidatePaste(); setFromInput(el); log(`選択 ${el.dataset.key}`); return saveSoon(); }
   if (el.id === 'only-missing') { S.ui.onlyMissing = el.checked; return render(); }
   if (el.id === 'filter') { S.ui.filter = el.value; return render(); }
   if (el.dataset.summable) {
@@ -456,26 +501,43 @@ app.addEventListener('keydown', (e) => {
   }
 });
 
-// 表への貼り付け：Excelからコピーした範囲（タブ区切り・改行区切り）を、選んだ欄から右下へ流し込む
+// 表への貼り付け：Excelからコピーした範囲（タブ区切り・改行区切り）を、選んだ欄から右下へ位置どおりに入れる。
+// 入れられない位置（表の外・入力欄なし・ロック・差戻し中）は飛ばし、値を後ろの欄へずらさない。結果は表の近くに出し、1回分は取り消せる。
 app.addEventListener('paste', (e) => {
   const el = e.target;
   if (!el.dataset?.table) return;
   const text = e.clipboardData.getData('text/plain');
-  if (!/[\t\n]/.test(text.replace(/\r?\n$/, ''))) return;
+  if (!/[\t\n]/.test(text.replace(/\r?\n$/, ''))) return; // 1セルだけの貼り付けは通常どおり
   e.preventDefault();
-  const rows = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
-  const tbl = el.closest('table');
-  let n = 0;
-  rows.forEach((cells, i) => cells.forEach((v, j) => {
-    const target = tbl.querySelector(`input[data-r="${+el.dataset.r + i}"][data-c="${+el.dataset.c + j}"]`);
-    if (!target || target.disabled) return;
-    target.value = v.trim();
-    setFromInput(target);
-    n++;
-  }));
-  log(`表に貼り付け ${n}欄`);
-  saveSoon();
-  toast(`${n}欄に貼り付けました`);
+  const dept = S.ui.dept;
+  const sheet = el.closest('table').dataset.sheet;
+  // 「未入力・誤りだけ表示」中は表の行が絞り込まれていて、貼り付け位置が原票の位置とずれるため、範囲貼り付けは反映しない
+  if (S.ui.onlyMissing) {
+    S.ui.pasteResult = { sheet, dept, rejected: 'filtered' };
+    S.ui.pasteUndo = null;
+    refreshPasteResults();
+    return toast('絞り込み中のため貼り付けを反映しませんでした。すべての項目を表示して貼り付けてください');
+  }
+  const table = groupsFor(M.itemsOf(S.state, dept)).find((g) => g.kind === 'table' && g.sheet === sheet);
+  if (!table) return toast('この表には貼り付けできません');
+  const matrix = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
+  const res = M.pasteRange(S.state, dept, table, +el.dataset.r, +el.dataset.c, matrix);
+  S.ui.pasteUndo = res.undo;
+  S.ui.pasteResult = { sheet, dept, total: res.total, applied: res.applied, skipped: res.skipped, errors: res.errors, status: res.undo ? 'undoable' : 'none' };
+  const head = pasteHead(S.ui.pasteResult);
+  const action = `表に貼り付け ${res.applied}/${res.total}セル${res.errors.length ? `（入力エラー${res.errors.length}）` : ''}`;
+  if (!res.applied) {
+    // 何も変更していない。理由を表の近くに出す
+    log(action);
+    persist();
+    refreshPasteResults();
+    return toast(`貼り付け：${head}。入力は変更していません`);
+  }
+  const saved = commit(action); // 入力済み件数・エラー・状態の表示を作り直し、保存する
+  S.ui.pasteResult.saved = saved;
+  refreshPasteResults();
+  app.querySelector(`table.tbl-in[data-sheet="${CSS.escape(sheet)}"] input[data-r="${el.dataset.r}"][data-c="${el.dataset.c}"]`)?.focus({ preventScroll: true });
+  toast(`貼り付け：${head}${saved ? '' : '。保存できていません'}`);
 });
 
 dlg.addEventListener('close', () => { dlg.innerHTML = ''; });

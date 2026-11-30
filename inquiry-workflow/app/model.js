@@ -278,6 +278,88 @@ export function setNA(state, key, dept, na, now = Date.now()) {
   (state.answers[key] ??= {})[dept] = { raw: na ? '' : cur?.raw ?? '', na, at: now };
 }
 
+// ---- 表への範囲貼り付け ----------------------------------------------------------
+// Excelからコピーした範囲（タブ・改行区切り）を、数値回答表の欄へ位置どおりに入れる。回答者の下書きへの操作で、
+// 提出値（submittedAnswers）は変えない。入れられない位置は飛ばし、後ろの欄へずらさない。1回分は取り消せる。
+export const NA_WORDS = new Set(['-', '－', 'ー', '―', '該当なし']);
+/** 貼り付けた1セル分の文字を、表の欄の回答として入れる（「-」等は該当なし、空欄は未入力）。 */
+export function setTableCell(state, key, dept, text, now = Date.now()) {
+  const v = String(text).trim();
+  if (NA_WORDS.has(v)) setNA(state, key, dept, true, now);
+  else setAnswer(state, key, dept, v, now);
+}
+const answerKey = (a) => (a ? `${a.na ? 'na' : 'v'}:${a.raw}` : 'v:');
+const copyAnswer = (a) => (a ? { ...a } : null);
+/** 貼り付けできない位置の理由の名前。 */
+export const PASTE_SKIP = {
+  outside: '表の外',
+  noField: '入力欄なし（この課の担当外・対象外）',
+  locked: '提出済みで入力できません',
+  returned: '差戻し中のため入力できません（差戻しの欄で修正してください）',
+};
+const lockedNow = (state, dept) => deptStatus(state, dept) === 'submitted';
+
+/**
+ * 範囲貼り付け。table は回答画面の表（rows＝行番号、cols＝列番号、list＝その課の入力項目）、(r0, c0) は貼り付け先の左上の欄（表の中の位置）。
+ * matrix は貼り付けた文字の2次元配列（空欄のセルも数える）。
+ * @returns {{total:number, applied:number, skipped:Record<string,number>, errors:{key:string,raw:string,error:string}[], undo:object|null}}
+ *   applied は反映したセル数（入力エラーになった値も含む）。errors は applied の内数。undo は取り消しに使う記録（何も反映しなければ null）
+ */
+export function pasteRange(state, dept, table, r0, c0, matrix, now = Date.now()) {
+  const byPos = new Map(table.list.map((it) => [`${it.row}:${it.col}`, it]));
+  const locked = lockedNow(state, dept);
+  const returned = new Set(openReturns(state, dept).map((r) => r.key));
+  const skipped = { outside: 0, noField: 0, locked: 0, returned: 0 };
+  const entries = [];
+  let total = 0;
+  matrix.forEach((cells, i) => cells.forEach((text, j) => {
+    total++;
+    const r = r0 + i;
+    const c = c0 + j;
+    if (r < 0 || c < 0 || r >= table.rows.length || c >= table.cols.length) { skipped.outside++; return; }
+    const it = byPos.get(`${table.rows[r]}:${table.cols[c]}`);
+    if (!it || !state.items[it.key] || !ownersOf(it).includes(dept)) { skipped.noField++; return; }
+    if (locked) { skipped.locked++; return; }
+    if (returned.has(it.key)) { skipped.returned++; return; }
+    entries.push({ key: it.key, before: copyAnswer(answerOf(state, it.key, dept)) });
+    setTableCell(state, it.key, dept, text, now);
+    entries.at(-1).after = copyAnswer(answerOf(state, it.key, dept));
+  }));
+  const errors = entries.map((e) => ({ key: e.key, p: parsed(state, state.items[e.key], dept), raw: e.after.raw }))
+    .filter((x) => x.p.state === 'error').map((x) => ({ key: x.key, raw: x.raw, error: x.p.error }));
+  const undo = entries.length ? {
+    dept, inquiry: state.inquiry, entries, at: now,
+    submittedAt: state.submitted[dept] ?? null,
+    returned: [...returned].sort().join(','),
+  } : null;
+  return { total, applied: entries.length, skipped, errors, undo };
+}
+
+/**
+ * 直前の範囲貼り付けを取り消す。貼り付けた欄が貼り付け直後の値のまま、かつ同じ照会・同じ課で提出状態・差戻しが変わっていないときだけ、
+ * 貼り付け前の状態（未入力・該当なしを含む）に戻す。ほかの欄は変えない。
+ */
+export function undoPaste(state, undo) {
+  const stale = (reason) => ({ ok: false, reason });
+  if (!undo || undo.inquiry !== state.inquiry) return stale('取り消せる貼り付けがありません');
+  const { dept } = undo;
+  if ((state.submitted[dept] ?? null) !== undo.submittedAt || [...openReturns(state, dept).map((r) => r.key)].sort().join(',') !== undo.returned || lockedNow(state, dept)) {
+    return stale('提出状態や差戻しが変わったため、取り消せません');
+  }
+  for (const e of undo.entries) {
+    if (!state.items[e.key] || !ownersOf(state.items[e.key]).includes(dept)) return stale('担当が変わったため、取り消せません');
+    if (answerKey(answerOf(state, e.key, dept)) !== answerKey(e.after)) return stale('貼り付けた後に入力が変わった欄があるため、取り消せません');
+  }
+  for (const e of undo.entries) {
+    if (e.before) (state.answers[e.key] ??= {})[dept] = { ...e.before };
+    else {
+      delete state.answers[e.key]?.[dept];
+      if (state.answers[e.key] && !Object.keys(state.answers[e.key]).length) delete state.answers[e.key];
+    }
+  }
+  return { ok: true, restored: undo.entries.length };
+}
+
 /** 課の進み具合。必須項目のうち入力済みの数、誤りのある項目、任意で空欄の数。 */
 export function progress(state, dept) {
   const items = itemsOf(state, dept);

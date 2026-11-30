@@ -1011,3 +1011,140 @@ test('複数課項目（問12）の内訳から市民課だけを差し戻し、
   await tab(page, '④ 確認用Excel');
   await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '問12' })).toContainText('6');
 });
+
+// ---- Excel範囲貼り付けの反映結果・エラー・取り消し（Issue #38） ----
+async function pasteText(page, text) {
+  await page.evaluate((t) => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', t);
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, text);
+}
+async function openFacilityTable(page) {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await pickDept(page, '施設管理課');
+}
+
+test('範囲貼り付け：右下F9に2×2を貼ると「4セル中1セル反映・3セルは表外」と表の近くに出て、取り消しで元に戻る', async ({ page }) => {
+  await openFacilityTable(page);
+  await field(page, '施設別実績!F9').fill('41000');
+  await field(page, '施設別実績!F9').focus();
+  await pasteText(page, '1\t2\n3\t4');
+  await expect(field(page, '施設別実績!F9')).toHaveValue('1');
+  await expect(field(page, '施設別実績!E9')).toHaveValue('');
+  const result = page.getByTestId('paste-result');
+  await expect(result.getByTestId('paste-summary')).toHaveText('貼り付け結果：4セル中1セル反映・3セルは表の外');
+  await expect(page.locator('#toast')).toContainText('4セル中1セル反映');
+  // 結果は表の近く（表の直後の領域）にあり、取り消しボタンが出る
+  await expect(page.locator('.tbl-in-wrap + .tbl-errors + .paste-result')).toContainText('直前の貼り付けを取り消す');
+  await result.getByRole('button', { name: '直前の貼り付けを取り消す' }).click();
+  await expect(field(page, '施設別実績!F9')).toHaveValue('41000');
+  await expect(result).toContainText('直前の貼り付けを取り消しました');
+  await expect(page.locator('#done-count')).toHaveText('1');
+  // 取り消し後の印刷・再読み込み後の保存値が一致する
+  const printed = await printAnswers(page);
+  await expect(printed.locator('tr', { hasText: '施設別実績 F9' }).locator('td').last()).toHaveText('41000');
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await pickDept(page, '施設管理課');
+  await expect(field(page, '施設別実績!F9')).toHaveValue('41000');
+  await expect(page.getByTestId('paste-result')).toHaveCount(0);
+});
+
+test('範囲貼り付け：数値・空欄・該当なし・不正な値の混在で、エラー件数と理由が表の近くに出て、直すと更新され、取り消しで以前の値を復元する', async ({ page }) => {
+  await openFacilityTable(page);
+  await field(page, '施設別実績!C5').fill('1');
+  await field(page, '施設別実績!D5').fill('-');
+  await field(page, '施設別実績!F5').fill('9');
+  await field(page, '施設別実績!C5').focus();
+  await pasteText(page, '100\t-\t12,O00\t\n5\tx\t\t7');
+  const summary = page.getByTestId('paste-result').getByTestId('paste-summary');
+  await expect(summary).toHaveText('貼り付け結果：8セル中8セル反映（うち入力エラー2セル）');
+  await expect(page.getByTestId('paste-result')).toContainText('反映したセル数に含みます');
+  await expect(field(page, '施設別実績!C5')).toHaveValue('100');
+  await expect(field(page, '施設別実績!D5')).toHaveValue('-');
+  await expect(field(page, '施設別実績!E5')).toHaveValue('12,O00');
+  await expect(field(page, '施設別実績!F5')).toHaveValue('');
+  await expect(field(page, '施設別実績!D6')).toHaveValue('x');
+  await expect(field(page, '施設別実績!F6')).toHaveValue('7');
+  // エラーの理由は、表の下の一覧に対象欄への移動付きで出る
+  const errors = page.getByTestId('tbl-errors');
+  await expect(errors).toContainText('入力に誤りのある欄 2件');
+  await expect(errors).toContainText('値「12,O00」は数値で入力してください');
+  await expect(errors).toContainText('値「x」は数値で入力してください');
+  await errors.getByRole('button', { name: /施設別実績 E5/ }).click();
+  await expect(field(page, '施設別実績!E5')).toBeFocused();
+  // 手入力で直すと、一覧の理由・件数が更新される
+  await field(page, '施設別実績!E5').fill('1200');
+  await expect(errors).toContainText('入力に誤りのある欄 1件');
+  await expect(errors).not.toContainText('12,O00');
+  await field(page, '施設別実績!D6').fill('300');
+  await expect(errors).toHaveText('');
+  // 入力・修正のあとは、古い貼り付けは取り消せない
+  await expect(page.getByTestId('paste-result')).toContainText('取り消せません');
+  await expect(page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' })).toHaveCount(0);
+  // もう一度貼り付けて取り消すと、直前の状態（空欄・該当なしを含む）に戻る
+  await field(page, '施設別実績!C5').focus();
+  await pasteText(page, '7\t8\t9\t10');
+  await page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' }).click();
+  await expect(field(page, '施設別実績!C5')).toHaveValue('100');
+  await expect(field(page, '施設別実績!D5')).toHaveValue('-');
+  await expect(field(page, '施設別実績!E5')).toHaveValue('1200');
+  await expect(field(page, '施設別実績!F5')).toHaveValue('');
+});
+
+test('範囲貼り付け：「未入力・誤りだけ表示」中は反映せず案内する。差戻し中の欄は飛ばし、提出後は取り消せない', async ({ page }) => {
+  await openFacilityTable(page);
+  await field(page, '施設別実績!C5').fill('1');
+  await field(page, '施設別実績!C5').focus();
+  await page.locator('#only-missing').check();
+  await page.locator('table.tbl-in input').first().focus();
+  await pasteText(page, '7\t8\n9\t10');
+  await expect(page.getByTestId('paste-result')).toContainText('貼り付けは反映していません');
+  await expect(page.getByTestId('paste-result')).toContainText('すべての項目を表示');
+  expect(await page.evaluate(() => Object.keys(window.__poc.S.state.answers).length)).toBe(1);
+  await page.getByRole('button', { name: 'すべての項目を表示する' }).click();
+  await expect(page.locator('#only-missing')).not.toBeChecked();
+
+  // 全項目を入力して提出 → とりまとめ課が1欄を差し戻す
+  for (const input of await page.locator('.tbl-in input').all()) await input.fill('10');
+  await field(page, '取組状況!C17').fill('回答');
+  await submitDept(page);
+  await role(page, 'とりまとめ部署');
+  await tab(page, '③ 進捗・集約');
+  await page.selectOption('#filter', 'shisetsu');
+  await page.getByTestId('review').locator('tr', { hasText: '施設別実績 D6' }).getByRole('button', { name: '差戻し' }).click();
+  await page.fill('#return-reason', '確認してください');
+  await page.getByRole('button', { name: '差し戻す', exact: true }).click();
+  await pickDept(page, '施設管理課');
+  // 差戻し中の課：差戻しの欄は飛ばし、ほかの欄は下書きとして入る。提出値は変わらない
+  await field(page, '施設別実績!C6').focus();
+  await pasteText(page, '21\t22\t23');
+  await expect(page.getByTestId('paste-summary')).toHaveText('貼り付け結果：3セル中2セル反映・1セルは差戻し中のため入力できません（差戻しの欄で修正してください）');
+  await expect(field(page, '施設別実績!C6')).toHaveValue('21');
+  await expect(field(page, '施設別実績!E6')).toHaveValue('23');
+  await role(page, 'とりまとめ部署');
+  await tab(page, '④ 確認用Excel');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '施設別実績' }).filter({ has: page.locator('td:nth-child(2)', { hasText: /^C6$/ }) }).locator('.ans')).toHaveText('10');
+  // 再提出すると、直前の貼り付けは取り消せない
+  await pickDept(page, '施設管理課');
+  await expect(page.getByTestId('paste-result')).toHaveCount(0); // 課の切替で結果は消える
+  await field(page, '施設別実績!C6').focus();
+  await pasteText(page, '31\t32\t33');
+  await expect(page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' })).toBeVisible();
+  await page.locator('.returns [data-key="施設別実績!D6"]').fill('55'); // 差戻された欄は上の「差戻し」の欄で直す
+  await expect(page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' })).toHaveCount(0); // 入力で取り消せなくなる
+  await field(page, '施設別実績!C6').focus();
+  await pasteText(page, '41\t42\t43');
+  await expect(page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' })).toBeVisible();
+  await page.getByRole('button', { name: '再提出前の確認へ →' }).click();
+  await page.getByRole('button', { name: '再提出する', exact: true }).click();
+  await expect(page.locator('.ans-head .badge')).toHaveText('提出済み');
+  await expect(page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__poc.S.ui.pasteUndo)).toBeNull();
+});
