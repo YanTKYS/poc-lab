@@ -281,7 +281,7 @@ test('差戻し中の確認用Excelは課の前回提出値を出力し、再提
   await expectExport([10, 10]);
   await tab(page, '③ 進捗・集約');
   await page.selectOption('#filter', 'shisetsu');
-  const reviewRow = (cell) => page.getByTestId('review').locator('tr').filter({ hasText: `施設別実績 ${cell}` });
+  const reviewRow = (cell) => page.getByTestId('review').locator(`tr[data-item-row="施設別実績!${cell}"]`);
   await reviewRow('C5').getByRole('button', { name: '差戻し' }).click();
   await page.fill('#return-reason', '件数を確認してください');
   await page.getByRole('button', { name: '差し戻す', exact: true }).click();
@@ -808,7 +808,7 @@ test('複数課項目の合計候補は、単純合計できると設定した�
   await page.selectOption('#filter', 'all');
 
   const review = page.getByTestId('review');
-  const percent = review.locator('tr', { hasText: '取組状況 C12' });
+  const percent = review.locator('tr[data-item-row="取組状況!C12"]');
   await expect(percent.locator('.parts')).toContainText('福祉課');
   await expect(percent.locator('.parts')).toContainText('子育て支援課');
   await expect(percent.getByRole('button', { name: /合計/ })).toHaveCount(0);
@@ -1118,7 +1118,7 @@ test('範囲貼り付け：「未入力・誤りだけ表示」中は反映せ�
   await role(page, 'とりまとめ部署');
   await tab(page, '③ 進捗・集約');
   await page.selectOption('#filter', 'shisetsu');
-  await page.getByTestId('review').locator('tr', { hasText: '施設別実績 D6' }).getByRole('button', { name: '差戻し' }).click();
+  await page.getByTestId('review').locator('tr[data-item-row="施設別実績!D6"]').getByRole('button', { name: '差戻し' }).click();
   await page.fill('#return-reason', '確認してください');
   await page.getByRole('button', { name: '差し戻す', exact: true }).click();
   await pickDept(page, '施設管理課');
@@ -1309,4 +1309,37 @@ test('受け渡し：提出・確定・差戻しの前後で、渡す側・受�
   await submitDept(page, '再提出する');
   await expect(relay.locator('.relay-arrow')).toHaveCount(0);
   await expect(relay).toContainText('提出済み。この課の次の作業はありません');
+});
+
+test('照合の札：同じセル位置の別シート・複数課の回答を、シート名・セル位置と回答課で見分ける（回答票と回答の確認で同じ札）', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).first().click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await tab(page, '③ 進捗・集約');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await page.selectOption('#filter', 'all');
+  const review = page.getByTestId('review');
+  // 同じ C5 でも、シート名と組にした札で別の項目として残る（セル位置だけで同一としない）
+  const c5 = review.locator('[data-tag$="!C5"]');
+  await expect(c5).toHaveCount(2);
+  await expect(review.locator('tr[data-item-row="取組状況!C5"] .tag')).toHaveText('シート 取組状況 セル C5');
+  await expect(review.locator('tr[data-item-row="施設別実績!C5"] .tag')).toHaveText('シート 施設別実績 セル C5');
+  // 複数課の項目：共有の札は1つ、内訳の各回答は回答課で特定する（全課の回答が残る）
+  const multi17 = review.locator('tr[data-item-row="取組状況!C17"]');
+  await expect(multi17.locator('td.pos .tag')).toHaveText('シート 取組状況 セル C17');
+  await expect(multi17.locator('li[data-part] .tag-id')).toHaveText(['回答課 市民課', '回答課 税務課', '回答課 福祉課', '回答課 子育て支援課', '回答課 施設管理課']);
+  // 課で絞り込んでも他課の回答は消えず、絞り込んだ課の回答に印と文字が付く
+  await page.selectOption('#filter', 'zeimu');
+  await expect(multi17.locator('li[data-part]')).toHaveCount(5);
+  await expect(multi17.locator('li.part-match')).toHaveCount(1);
+  await expect(multi17.locator('li[data-part=zeimu]')).toContainText('絞り込み中の課');
+  await expect(review.locator('tr[data-item-row="取組状況!C5"]')).toHaveCount(0);
+  // 回答票（控え）にも同じ札。複数課の項目には回答課を添え、単独担当の項目には添えない
+  await pickDept(page, '税務課');
+  await expect(page.locator('.field[data-field="取組状況!C17"] .field-tag .tag')).toHaveText('シート 取組状況 セル C17 回答課 税務課');
+  await expect(page.locator('.field[data-field="取組状況!C9"] .field-tag .tag')).toHaveText('シート 取組状況 セル C9');
 });

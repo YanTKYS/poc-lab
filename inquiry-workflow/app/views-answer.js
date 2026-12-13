@@ -2,7 +2,7 @@
 import { colName } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, originalText } from './store.js';
-import { esc, fmtTime, fmtDeadline, deptBadge, answerText, savedText, itemPlace, deptRelay, relayHtml } from './ui.js';
+import { esc, fmtTime, fmtDeadline, deptBadge, answerText, savedText, itemPlace, deptRelay, relayHtml, tagHtml } from './ui.js';
 
 export function answerHtml() {
   const st = S.state;
@@ -78,13 +78,15 @@ function fieldHtml(st, it, dept, { locked, label, added }) {
   // 原票に元からある内容（「　年　月」等）。入力欄には入れず、入力済みにも数えない。回答しなければ原票のまま残る
   const orig = originalText(it);
   const origRef = orig ? `<p class="orig-ref" data-testid="orig-ref"><span class="orig-label">原票の記入例／既存値</span><span class="orig-val">${esc(orig)}</span><small>入力欄には入っていません。回答しなければ、原票のままです</small></p>` : '';
+  // 照合の札：回答の確認（とりまとめ側）と同じ識別情報を欄の先頭に置く。複数課の項目は回答課も添える
   return `<div class="field" data-field="${esc(it.key)}">
+    <p class="field-tag">${tagHtml(it, { dept: M.isMulti(it) ? dept : undefined })}</p>
     <label for="${id}">${esc(label)}${it.optional ? '<span class="opt">任意</span>' : ''}<span class="tlabel">${M.TYPE_LABEL[it.type]}</span>${added ? ADDED_MARK : ''}</label>
     ${origRef}
     ${input}
     <div class="field-foot">
       <label class="check small"><input type="checkbox" data-na="${esc(it.key)}"${na ? ' checked' : ''}${locked ? ' disabled' : ''}> 該当なし</label>
-      <button type="button" class="link" data-act="pos" data-item="${esc(it.key)}">原票での位置（${esc(it.sheet)} ${esc(it.cell)}）</button>
+      <button type="button" class="link" data-act="pos" data-item="${esc(it.key)}" aria-label="原票での位置を見る（${esc(it.sheet)} ${esc(it.cell)}）">原票での位置を見る</button>
       <span class="status-slot">${markOf(st, it, dept)}</span>
     </div>
     <p class="msg" id="${id}-msg">${p.state === 'error' ? esc(p.error) : ''}</p>
