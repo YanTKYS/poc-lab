@@ -1148,3 +1148,122 @@ test('範囲貼り付け：「未入力・誤りだけ表示」中は反映せ�
   await expect(page.getByTestId('paste-result').getByRole('button', { name: '直前の貼り付けを取り消す' })).toHaveCount(0);
   expect(await page.evaluate(() => window.__poc.S.ui.pasteUndo)).toBeNull();
 });
+
+// ---- 出力前確認から確認・修正先へ移動し、戻って残件を確認する（Issue #40） ----
+async function openedWithSample(page) {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+}
+const pendingRow = (page, pos) => page.getByTestId('plan-pending-list').locator('tr', { hasText: pos });
+
+test('出力前確認：問12の確定欄へ移動して確定し、戻ると書き込まない一覧から消えて件数が更新される。差戻し中の課だけを示す', async ({ page }) => {
+  await openedWithSample(page);
+  await tab(page, '③ 進捗・集約');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await page.selectOption('#filter', 'fukushi'); // 問12（市民課・税務課）が隠れる絞り込み
+  await tab(page, '④ 確認用Excel');
+  const before = Number(await page.getByTestId('plan-pending').textContent());
+
+  // 1. 確定値が未設定 → ③の該当確定欄へ（絞り込みは「すべて」に切り替わる）。移動だけでは確定しない
+  await pendingRow(page, '取組状況 C16').getByRole('button', { name: '確定値を確認' }).click();
+  await expect(page.locator('.tabs [aria-current=step]')).toHaveText('③ 進捗・集約');
+  await expect(page.locator('#filter')).toHaveValue('all');
+  await expect(page.locator('[data-final="取組状況!C16"]')).toBeFocused();
+  await expect(page.locator('tr.nav-target')).toHaveAttribute('data-item-row', '取組状況!C16');
+  expect(await page.evaluate(() => window.__poc.S.state.finals['取組状況!C16'])).toBeUndefined();
+  const multi16 = page.getByTestId('review').locator('tr', { hasText: '問12' });
+  await multi16.getByRole('button', { name: /合計 3＋2＝5 を採用/ }).click();
+  await multi16.getByRole('button', { name: 'この値で確定' }).click();
+  await page.getByTestId('back-to-output').click();
+  await expect(page.locator('.tabs [aria-current=step]')).toHaveText('④ 確認用Excel（ドラフト）');
+  await expect(page.getByTestId('plan-pending')).toHaveText(String(before - 1));
+  await expect(pendingRow(page, '取組状況 C16')).toHaveCount(0);
+  await expect(page.getByTestId('back-note')).toContainText('取組状況 C16 は解消し、書き込む項目になりました');
+  await expect(page.getByTestId('back-to-output')).toHaveCount(0);
+
+  // 2. 市民課だけ差し戻すと、問12は市民課の進捗だけを示す。修正せずに戻ると残件のまま
+  await tab(page, '③ 進捗・集約');
+  await multi16.locator('li[data-part=shimin]').getByRole('button', { name: 'この課に差し戻す' }).click();
+  await page.fill('#return-reason', '窓口数を再確認してください');
+  await page.getByRole('button', { name: '差し戻す', exact: true }).click();
+  await tab(page, '④ 確認用Excel');
+  const row16 = pendingRow(page, '取組状況 C16');
+  await expect(row16.getByRole('button', { name: '市民課の進捗を確認' })).toBeVisible();
+  await expect(row16.getByRole('button', { name: '税務課の進捗を確認' })).toHaveCount(0);
+  await expect(row16.getByRole('button', { name: '内訳を確認' })).toBeVisible();
+  await row16.getByRole('button', { name: '市民課の進捗を確認' }).click();
+  await expect(page.locator('[data-dept-row=shimin]')).toBeFocused();
+  await expect(page.locator('[data-dept-row=shimin] .badge')).toHaveText('差戻し');
+  await page.getByTestId('back-to-output').click();
+  await expect(page.getByTestId('back-note')).toContainText('取組状況 C16 はまだ書き込まない項目に残っています');
+  await expect(page.getByTestId('back-note')).toContainText('市民課（この項目を差戻し中）');
+  await expect(pendingRow(page, '取組状況 C16')).toBeFocused();
+
+  // 4. 「注意」（差戻し中の市民課の前回提出値を使う項目）からも、回答の確認へ移動できる
+  const caution = page.getByTestId('plan-cautions-list').locator('li', { hasText: '取組状況 C5' });
+  await caution.getByRole('button', { name: '回答を確認' }).click();
+  await expect(page.locator('tr.nav-target')).toHaveAttribute('data-item-row', '取組状況!C5');
+  await expect(page.locator('tr.nav-target')).toBeFocused();
+  await page.getByTestId('back-to-output').click();
+  await expect(page.getByTestId('plan-cautions-list').locator('li', { hasText: '取組状況 C5' })).toBeFocused();
+  await expect(page.getByTestId('back-note')).toContainText('取組状況 C5 は書き込みますが、注意が残っています');
+
+  // 任意で前回提出が空欄の項目（取組状況 D7）は、注意に載っても書き込まない。戻ったときの案内も原票維持と示す
+  const optional = page.getByTestId('plan-cautions-list').locator('li', { hasText: '取組状況 D7' });
+  await expect(optional).toContainText('前回提出が空欄のため原票を維持');
+  await optional.getByRole('button', { name: '回答を確認' }).click();
+  await page.getByTestId('back-to-output').click();
+  await expect(page.getByTestId('back-note')).toContainText('取組状況 D7 は原票を維持します（書き込みません）が、注意が残っています');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '取組状況' }).filter({ has: page.locator('td', { hasText: /^D7$/ }) })).toHaveCount(0);
+});
+
+test('出力前確認：受付前は②依頼へ、担当未確認は①の該当セルへ移動し、担当を決めて戻っても未提出の残件は解消扱いにならない', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  // 受付前：③では操作できないため、②依頼へ案内する
+  await tab(page, '④ 確認用Excel');
+  await pendingRow(page, '取組状況 C5').getByRole('button', { name: '② 依頼で受付を始める' }).click();
+  await expect(page.locator('.tabs [aria-current=step]')).toHaveText('② 依頼');
+  await expect(page.getByRole('button', { name: '回答の受付を始める' })).toBeFocused();
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await expect(page.getByTestId('back-to-output')).toBeVisible();
+  await page.getByTestId('back-to-output').click();
+  await expect(pendingRow(page, '取組状況 C5').getByRole('button', { name: '市民課の進捗を確認' })).toBeVisible();
+
+  // 受付開始後に基本情報 D9 を担当未確認に戻す
+  await tab(page, '① 割当て');
+  await page.locator('.sheet-tabs [role=tab]', { hasText: '基本情報' }).click();
+  await page.fill('#range-input', 'D9');
+  await page.getByRole('button', { name: '選択', exact: true }).click();
+  await page.locator('#sel-panel').getByRole('button', { name: '担当未確認に戻す' }).click();
+  await tab(page, '④ 確認用Excel');
+  const before = await page.getByTestId('plan-pending').textContent();
+  await expect(pendingRow(page, '基本情報 D9')).toContainText('担当未確認');
+
+  // 3. 担当未確認 → ①の該当シート・セルを選んだ状態で開く。自課担当にして戻ると、理由が「未提出」に変わり件数は同じ
+  await pendingRow(page, '基本情報 D9').getByRole('button', { name: '担当を決める' }).click();
+  await expect(page.locator('#sel-panel h2')).toContainText('選択中：基本情報 D9');
+  await expect(page.locator('#assign-grid td.sel[data-ref=D9]')).toHaveCount(1);
+  await page.locator('#sel-panel').getByRole('button', { name: /自課（デジタル推進課）が回答する/ }).click();
+  await page.getByTestId('back-to-output').click();
+  await expect(page.getByTestId('plan-pending')).toHaveText(before);
+  await expect(page.getByTestId('back-note')).toContainText('基本情報 D9 はまだ書き込まない項目に残っています');
+  await expect(page.getByTestId('back-note')).toContainText('デジタル推進課が未提出');
+
+  // 自課の進捗 → 自課の回答へ移っても、出力前確認へ戻れる
+  await pendingRow(page, '基本情報 D9').getByRole('button', { name: 'デジタル推進課（自課）の進捗を確認' }).click();
+  await expect(page.locator('[data-dept-row=dx]')).toBeFocused();
+  await page.locator('[data-dept-row=dx]').getByRole('button', { name: '自課の回答を入力する' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'answer');
+  await page.getByTestId('back-to-output').click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'coordinator');
+  await expect(page.locator('.tabs [aria-current=step]')).toHaveText('④ 確認用Excel（ドラフト）');
+  await expect(pendingRow(page, '基本情報 D9')).toBeFocused();
+});

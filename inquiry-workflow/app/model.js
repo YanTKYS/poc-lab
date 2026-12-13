@@ -656,6 +656,9 @@ function pendingFinalReason(state, item, status) {
  * 確認用Excel（ドラフト）に何を書くかの計画。
  * - 単独担当項目は直近の提出値（とりまとめ課による修正を含む）、複数課項目は有効な確定値を書く
  * - 書かない項目は pending に理由を付けて返す（原票のセルはそのまま残る）
+ * - pending・cautions の fix は、出力前確認から確認・修正先へ移動するための情報（判定はここで済ませ、画面は文面で分岐しない）
+ *   unconfirmed＝担当未確認／waiting＝depts の課の提出・再提出を待つ（answer: true なら回答の確認も案内）
+ *   ／final＝複数課項目の確定値を確認／answer＝提出済みの回答を確認
  * @returns {{writes:object[], rows:object[], pending:object[], cautions:object[], skippedOptional:number}}
  */
 export function outputPlan(state) {
@@ -664,22 +667,27 @@ export function outputPlan(state) {
     let p;
     let source;
     if (isUnconfirmed(it)) {
-      plan.pending.push({ item: it, why: '担当未確認：どの課にも回答を依頼していないため、原票を維持' });
+      plan.pending.push({ item: it, why: '担当未確認：どの課にも回答を依頼していないため、原票を維持', fix: { kind: 'unconfirmed' } });
       continue;
     }
     if (isMulti(it)) {
       const fs = finalStatus(state, it);
-      if (fs !== 'ok') { plan.pending.push({ item: it, why: pendingFinalReason(state, it, fs) }); continue; }
+      if (fs !== 'ok') {
+        const waiting = waitingOwners(state, it).map((w) => w.dept);
+        plan.pending.push({ item: it, why: pendingFinalReason(state, it, fs), fix: waiting.length ? { kind: 'waiting', depts: waiting } : { kind: 'final' } });
+        continue;
+      }
       p = parseAnswer(it, state.finals[it.key]);
       source = `確定値（${it.depts.map(deptName).join('・')}）`;
     } else {
       const d = ownersOf(it)[0];
       const submittedAnswer = submittedAnswerOf(state, it.key, d);
+      const waitFix = { kind: 'waiting', depts: [d] };
       if (submittedAnswer === undefined) {
-        if (needsResubmission(state, d)) plan.pending.push({ item: it, why: `${deptName(d)}は前回提出値を確認できないため再提出が必要` });
-        else if (state.submitted[d]) plan.pending.push({ item: it, why: `追加回答待ち：${deptName(d)}に提出後に追加された項目のため、再提出まで原票を維持` });
+        if (needsResubmission(state, d)) plan.pending.push({ item: it, why: `${deptName(d)}は前回提出値を確認できないため再提出が必要`, fix: waitFix });
+        else if (state.submitted[d]) plan.pending.push({ item: it, why: `追加回答待ち：${deptName(d)}に提出後に追加された項目のため、再提出まで原票を維持`, fix: waitFix });
         else if (it.optional && parsed(state, it, d).state === 'empty') plan.skippedOptional++;
-        else plan.pending.push({ item: it, why: `${deptName(d)}が未提出` });
+        else plan.pending.push({ item: it, why: `${deptName(d)}が未提出`, fix: waitFix });
         continue;
       }
       p = parseAnswer(it, submittedAnswer);
@@ -689,7 +697,7 @@ export function outputPlan(state) {
         const waiting = `再提出待ち（${resubmitReason(state, d)}）`;
         if (p.state === 'empty' && !it.optional) {
           // 任意から必須に変わり、前回の提出が空欄だった項目
-          plan.pending.push({ item: it, why: `${waiting}：前回の提出が空欄（任意だった項目）のため、再提出まで原票を維持` });
+          plan.pending.push({ item: it, why: `${waiting}：前回の提出が空欄（任意だった項目）のため、再提出まで原票を維持`, fix: waitFix });
           continue;
         }
         const adopted = p.state === 'empty' ? '前回提出が空欄のため原票を維持'
@@ -697,15 +705,15 @@ export function outputPlan(state) {
             : corrected ? 'とりまとめ課の修正値を使用' : '前回提出値を使用';
         const why = `${waiting}：${adopted}${differsFromSubmitted(state, it, d) ? '（編集中の値と異なります）' : ''}`;
         source += `／${why}`;
-        plan.cautions.push({ item: it, why });
+        plan.cautions.push({ item: it, why, fix: { kind: 'waiting', depts: [d], answer: true } });
       }
     }
     if (p.state === 'empty') {
       if (it.optional) plan.skippedOptional++;
-      else plan.pending.push({ item: it, why: '未回答' });
+      else plan.pending.push({ item: it, why: '未回答', fix: isMulti(it) ? { kind: 'final' } : { kind: 'answer', depts: ownersOf(it) } });
       continue;
     }
-    if (p.state === 'error') { plan.pending.push({ item: it, why: `入力に誤り（${p.error}）` }); continue; }
+    if (p.state === 'error') { plan.pending.push({ item: it, why: `入力に誤り（${p.error}）`, fix: isMulti(it) ? { kind: 'final' } : { kind: 'answer', depts: ownersOf(it) } }); continue; }
     const w = { sheet: it.sheet, cell: it.cell };
     let shown;
     if (p.state === 'na') {

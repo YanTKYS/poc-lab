@@ -978,3 +978,26 @@ test('貼り付け自体で「再提出待ち」から「提出済み」に戻�
     assert.equal(M.undoPaste(copy, r.undo).ok, false);
   }
 });
+
+// ---- 出力前確認から確認・修正先への移動（Issue #40） ----
+test('出力前確認の書き込まない項目・注意に、理由の文面によらない移動先（fix）が付く', () => {
+  const { state } = fresh();
+  applySampleAssignment(state);
+  M.assign(state, ['基本情報!D4'], []); // 担当未確認
+  const fixOf = (list, key) => M.outputPlan(state)[list].find((x) => x.item.key === key)?.fix;
+  assert.deepEqual(fixOf('pending', '基本情報!D4'), { kind: 'unconfirmed' });
+  assert.deepEqual(fixOf('pending', '取組状況!C5'), { kind: 'waiting', depts: ['shimin'] }, '未提出の単独担当項目は、その課');
+  M.assign(state, ['基本情報!D4'], ['dx']);
+  M.openInquiry(state);
+  // 問12（複数課）：未提出の課だけを待つ。全課提出後は確定値の確認へ
+  applySampleSubmissions(state, answers, ['shimin']);
+  assert.deepEqual(fixOf('pending', '取組状況!C16'), { kind: 'waiting', depts: ['zeimu'] });
+  applySampleSubmissions(state, answers, ['zeimu']);
+  assert.deepEqual(fixOf('pending', '取組状況!C16'), { kind: 'final' });
+  // 差戻し中の単独担当項目：前回提出値を使う注意は、その課の進捗と回答の確認へ
+  M.returnItem(state, '取組状況!C5', 'shimin', '確認してください');
+  assert.deepEqual(fixOf('cautions', '取組状況!C5'), { kind: 'waiting', depts: ['shimin'], answer: true });
+  // 複数課項目で市民課だけ差し戻すと、市民課だけを待つ
+  M.returnItem(state, '取組状況!C16', 'shimin', '窓口数を確認');
+  assert.deepEqual(fixOf('pending', '取組状況!C16'), { kind: 'waiting', depts: ['shimin'] });
+});

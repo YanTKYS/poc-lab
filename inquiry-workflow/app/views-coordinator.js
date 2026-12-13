@@ -248,7 +248,7 @@ function progressHtml() {
     const waiting = M.needsResubmission(st, d.id) ? '前回提出値を確認できないため再提出が必要'
       : open || added.length ? `再提出待ち（単独担当項目は前回提出値を使用${added.length ? `。提出後に追加された ${added.length}項目：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : ''}）`
         : stt === 'modified' ? `再提出待ち（提出後に修正した未提出の項目 ${M.unsentEdits(st, d.id).length}件。前回提出値を使用）` : '';
-    return `<tr><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
+    return `<tr data-dept-row="${d.id}"><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
       <td class="num">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
       <td>${fmtTime(st.submitted[d.id])}</td>
       <td>${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
@@ -333,7 +333,7 @@ function reviewHtml() {
     const pos = `${esc(it.sheet)} ${esc(it.cell)}`;
     if (M.isUnconfirmed(it)) {
       if (f !== 'caution' && f !== 'all') continue;
-      rows.push(`<tr class="has-caution" data-unconfirmed="1"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
+      rows.push(`<tr class="has-caution" data-unconfirmed="1" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
         <td><span class="chip c-none">未確認</span></td><td class="ans"><span class="muted">回答の対象外</span></td>
         <td class="caution">担当未確認：どの課にも依頼していないため、確認用Excelには書き込みません（原票のまま）
           <div class="btn-row"><button type="button" data-act="goto-item" data-key="${esc(it.key)}">担当を決める</button></div></td></tr>`);
@@ -355,7 +355,7 @@ function reviewHtml() {
       const guide = aggregationGuideHtml(it, sug, ready);
       if (f === 'caution' ? !caution : f !== 'all' && !owners.includes(f)) continue;
       const parts = owners.map((d) => partHtml(st, it, d)).join('');
-      rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
+      rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
         <td colspan="2"><ul class="parts">${parts}</ul>
           ${guide}
           <label class="fld">確定値（原票に書く値）
@@ -385,7 +385,7 @@ function reviewHtml() {
     else if (p.state === 'error') notes.push(`入力に誤り：${p.error}`);
     const caution = notes.join('／');
     if (f === 'caution' ? !caution : f !== 'all' && f !== d) continue;
-    rows.push(`<tr class="${caution ? 'has-caution' : ''}"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
+    rows.push(`<tr class="${caution ? 'has-caution' : ''}" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
       <td>${esc(M.deptName(d))}</td>
       <td class="ans">${reviewAnswerHtml(st, it, d)}${historyHtml(it.key, d)}</td>
       <td class="caution">${esc(caution)}
@@ -416,9 +416,10 @@ function outputHtml() {
     <div><b>${plan.skippedOptional}</b><span>任意で空欄</span></div>
   </div>
   <p data-testid="plan-summary"><strong>書き込む ${plan.writes.length}件／書き込まない ${plan.pending.length}件（未提出・未回答・未確定など）／注意 ${plan.cautions.length}件。</strong>${plan.skippedOptional ? `任意項目で空欄の ${plan.skippedOptional}件は、別に数えています（空欄のまま）。` : ''}出力する前に、下の「書き込まない項目」と「注意」を確認してください。</p>
-  ${plan.pending.length ? `<h3>書き込まない項目（原票のセルはそのまま残ります）</h3><table class="tbl"><thead><tr><th>位置</th><th>見出し</th><th>理由</th><th>原票の内容（そのまま残る）</th></tr></thead><tbody>
-    ${plan.pending.map((p) => `<tr><td>${esc(p.item.sheet)} ${esc(p.item.cell)}</td><td>${esc(p.item.label)}</td><td>${esc(p.why)}</td><td>${originalText(p.item) ? `<span class="orig">${esc(originalText(p.item))}</span>` : '<span class="muted">（空欄）</span>'}</td></tr>`).join('')}</tbody></table>` : ''}
-  ${plan.cautions.length ? `<h3>注意</h3><ul>${plan.cautions.map((c) => `<li>${esc(c.item.sheet)} ${esc(c.item.cell)}　${esc(c.item.label)}：${esc(c.why)}</li>`).join('')}</ul>` : ''}
+  ${backNoteHtml(plan)}
+  ${plan.pending.length ? `<h3 id="plan-pending-list" tabindex="-1">書き込まない項目（原票のセルはそのまま残ります）</h3><table class="tbl plan-pending" data-testid="plan-pending-list"><thead><tr><th>位置</th><th>見出し</th><th>理由</th><th>原票の内容（そのまま残る）</th><th>確認・修正先</th></tr></thead><tbody>
+    ${plan.pending.map((p) => `<tr data-plan-key="${esc(p.item.key)}"><td data-label="位置">${esc(p.item.sheet)} ${esc(p.item.cell)}</td><td data-label="見出し">${esc(p.item.label)}</td><td data-label="理由">${esc(p.why)}</td><td data-label="原票の内容">${originalText(p.item) ? `<span class="orig">${esc(originalText(p.item))}</span>` : '<span class="muted">（空欄）</span>'}</td><td data-label="確認・修正先"><div class="fix-btns">${fixButtonsHtml(st, p, 'pending')}</div></td></tr>`).join('')}</tbody></table>` : ''}
+  ${plan.cautions.length ? `<h3 id="plan-cautions-list" tabindex="-1">注意</h3><ul class="plan-cautions" data-testid="plan-cautions-list">${plan.cautions.map((c) => `<li data-plan-key="${esc(c.item.key)}">${esc(c.item.sheet)} ${esc(c.item.cell)}　${esc(c.item.label)}：${esc(c.why)}<div class="fix-btns">${fixButtonsHtml(st, c, 'cautions')}</div></li>`).join('')}</ul>` : ''}
   <label class="check"><input type="checkbox" id="na-text"${st.inquiry.naAsText ? ' checked' : ''}> 文章の項目の「該当なし」は、文言「該当なし」として書く（外すと空欄。数値・日付・選択の項目は常に空欄）</label>
   <details${plan.writes.length && plan.writes.length <= 12 ? ' open' : ''}><summary>書き込む内容の一覧（${plan.rows.length}セル）</summary>
     <table class="tbl" data-testid="plan-rows"><thead><tr><th>シート</th><th>セル</th><th>見出し</th><th>書き込む値</th><th>回答元</th></tr></thead><tbody>
@@ -426,6 +427,55 @@ function outputHtml() {
   <div class="btn-row"><button type="button" class="primary" data-act="export"${plan.writes.length ? '' : ' disabled'}>確認用Excelを出力する</button>
     ${plan.pending.length ? '<span class="hint">未提出・未回答が残っていても出力できます（途中経過を原票の様式で確かめるため）。</span>' : ''}</div>
   ${o ? outputResultHtml(o) : ''}`;
+}
+
+/**
+ * 出力前確認の1件から、理由に応じた確認・修正先へ移動するボタン。
+ * 移動先は業務モデル（outputPlan）が付けた fix で決め、理由の文面では分岐しない。移動するだけで、確定・差戻し・提出は行わない。
+ */
+function fixButtonsHtml(st, entry, list) {
+  const f = entry.fix;
+  if (!f) return '';
+  const it = entry.item;
+  const btn = (to, label, dept) => `<button type="button" class="small" data-act="fix" data-to="${to}" data-key="${esc(it.key)}" data-list="${list}"${dept ? ` data-dept="${dept}"` : ''}>${esc(label)}</button>`;
+  if (f.kind === 'unconfirmed') return btn('assign', '担当を決める');
+  // 受付前は③で操作できないため、受付を始められる②へ案内する
+  if (!st.inquiry.opened) return btn('request', '② 依頼で受付を始める');
+  const out = [];
+  if (f.kind === 'waiting') {
+    for (const d of f.depts) out.push(btn('progress', `${M.deptName(d)}${d === M.COORDINATOR ? '（自課）' : ''}の進捗を確認`, d));
+    if (M.isMulti(it)) out.push(btn('review', '内訳を確認'));
+    else if (f.answer) out.push(btn('review', '回答を確認'));
+  } else if (f.kind === 'final') out.push(btn('final', '確定値を確認'));
+  else if (f.kind === 'answer') out.push(btn('review', '回答を確認'));
+  return out.join('');
+}
+
+/** 移動先から戻ったときの、その項目の最新の状態（移動しただけで解消扱いにしない）。 */
+function backNoteHtml(plan) {
+  const back = S.ui.backFrom;
+  if (!back) return '';
+  const it = S.state.items[back.key];
+  const pos = it ? `${it.sheet} ${it.cell}` : back.label;
+  const pending = plan.pending.find((p) => p.item.key === back.key);
+  const caution = plan.cautions.find((c) => c.item.key === back.key);
+  const written = plan.rows.some((r) => r.item.key === back.key);
+  const counts = `いまの件数：書き込む ${plan.writes.length}件／書き込まない ${plan.pending.length}件／注意 ${plan.cautions.length}件。`;
+  const msg = pending ? `<strong>${esc(pos)} はまだ書き込まない項目に残っています。</strong>理由：${esc(pending.why)}`
+    // 再提出待ちの課の任意空欄は、注意に載るが書き込まない（原票を維持）。書き込むかどうかは rows で判断する
+    : caution ? `<strong>${esc(pos)} は${written ? '書き込みます' : '原票を維持します（書き込みません）'}が、注意が残っています。</strong>${esc(caution.why)}`
+      : written ? `<strong>${esc(pos)} は解消し、書き込む項目になりました。</strong>`
+        : `<strong>${esc(pos)} は一覧から外れました。</strong>`;
+  return `<div class="alert ${pending || caution ? 'warn' : 'ok'}" role="status" data-testid="back-note">${msg}<br>${esc(counts)}</div>`;
+}
+
+/** 出力前確認から移動したときに、移動先の画面の上部に出す「戻る」（出力前確認の画面では出さない）。 */
+export function returnBarHtml() {
+  const back = S.ui.returnTo;
+  if (!back || !S.state.inquiry || (S.ui.role === 'coordinator' && S.ui.tab === 'output')) return '';
+  const it = S.state.items[back.key];
+  return `<div class="return-in"><button type="button" class="primary" data-act="back-to-output" data-testid="back-to-output">← 出力前確認へ戻る</button>
+    <span${it ? ` title="${esc(it.label)}"` : ''}>移動元：④「${back.list === 'cautions' ? '注意' : '書き込まない項目'}」の ${esc(it ? `${it.sheet} ${it.cell}` : back.label)}</span></div>`;
 }
 
 function outputResultHtml(o) {
