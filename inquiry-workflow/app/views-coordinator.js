@@ -2,7 +2,7 @@
 import { describeCell, refOf, colName, REASON_LABEL } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, layout, answerUrl, originalText } from './store.js';
-import { esc, fmtTime, deptBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer } from './ui.js';
+import { esc, fmtTime, deptBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer, deptRelay, nextCheckHtml } from './ui.js';
 
 const TABS = [['assign', '① 割当て'], ['request', '② 依頼'], ['progress', '③ 進捗・集約'], ['output', '④ 確認用Excel（ドラフト）']];
 
@@ -248,16 +248,17 @@ function progressHtml() {
     const waiting = M.needsResubmission(st, d.id) ? '前回提出値を確認できないため再提出が必要'
       : open || added.length ? `再提出待ち（単独担当項目は前回提出値を使用${added.length ? `。提出後に追加された ${added.length}項目：${added.map((it) => `${it.sheet} ${it.cell}`).join('、')}` : ''}）`
         : stt === 'modified' ? `再提出待ち（提出後に修正した未提出の項目 ${M.unsentEdits(st, d.id).length}件。前回提出値を使用）` : '';
-    return `<tr data-dept-row="${d.id}"><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td>${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
-      <td class="num">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
-      <td>${fmtTime(st.submitted[d.id])}</td>
-      <td>${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
+    return `<tr data-dept-row="${d.id}"><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td data-label="状態">${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
+      <td data-label="次に確認" data-testid="next-check">${nextCheckHtml(deptRelay(st, d.id).next, '提出済み・この課の次の作業なし')}</td>
+      <td class="num" data-label="入力済み（必須）">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
+      <td data-label="最終提出">${fmtTime(st.submitted[d.id])}</td>
+      <td class="ops">${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
         ${d.id === M.COORDINATOR && stt !== 'submitted' ? '<button type="button" data-act="goto-own">自課の回答を入力する</button>' : ''}</td></tr>`;
   }).join('');
   const un = M.unconfirmedItems(st).length;
   return `<section><h2>進捗</h2>
     ${un ? `<div class="alert warn" data-testid="progress-unconfirmed"><strong>担当未確認の項目が ${un}件 あります。</strong>どの課の回答・提出・集約の対象にもならず、確認用Excelにも書き込みません。${unconfirmedListHtml()}</div>` : ''}
-    <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>入力済み（必須）</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>次に確認すること</th><th>入力済み（必須）</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出・追加回答待ち ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">催促対象の課はありません。</span>'}</div>
     ${changesHtml()}
     <p class="hint">催促文・差戻しの連絡文のコピーも<strong>デモ専用</strong>です（冒頭に「${esc(M.DEMO_HEADING)}」が付き、実際の連絡には使えません。別の端末とは共有されません）。提出されると、この表に自動で反映されます。</p>
@@ -355,8 +356,16 @@ function reviewHtml() {
       const guide = aggregationGuideHtml(it, sug, ready);
       if (f === 'caution' ? !caution : f !== 'all' && !owners.includes(f)) continue;
       const parts = owners.map((d) => partHtml(st, it, d)).join('');
+      const waitingNames = M.waitingOwners(st, it).map((w) => M.deptName(w.dept));
+      const coord = `${M.deptName(M.COORDINATOR)}（とりまとめ）`;
+      // 次に確認すること：有効な提出値がそろうまでは待っている課、そろったらとりまとめ部署。確定済みなら次の作業なし
+      const next = fs === 'ok' ? null : waitingNames.length ? { who: waitingNames.join('・'), text: '有効な提出値を渡す（提出・再提出）' }
+        : { who: coord, text: fs === 'none' ? '各課の提出値を確認して確定値を確定する' : '回答を見直して確定し直す' };
       rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
-        <td colspan="2"><ul class="parts">${parts}</ul>
+        <td colspan="2"><div class="relay relay-multi${next ? '' : ' done'}">
+          <div class="relay-from"><span class="relay-role">渡す側：各担当課の提出値</span><ul class="parts">${parts}</ul></div>
+          ${next ? '<span class="relay-arrow" aria-hidden="true"></span>' : ''}
+          <div class="relay-to"><span class="relay-role">受け取る側：${esc(coord)}が確定する値</span>
           ${guide}
           <label class="fld">確定値（原票に書く値）
             ${it.type === 'text' ? `<textarea rows="3" data-final="${esc(it.key)}">${esc(fin?.raw ?? '')}</textarea>` : `<input type="text" inputmode="decimal" data-final="${esc(it.key)}" value="${esc(fin?.raw ?? '')}">`}</label>
@@ -364,7 +373,8 @@ function reviewHtml() {
             <button type="button" class="primary" data-act="final-set" data-key="${esc(it.key)}"${ready ? '' : ' disabled'}>${fs === 'stale' || fs === 'recheck' ? 'この値で確定し直す' : 'この値で確定'}</button>
             ${fs === 'ok' ? `<span class="okmark">確定済み</span><span class="muted">（${esc(M.FINAL_BY[fin.by] ?? M.FINAL_BY.manual)}）</span>` : fin ? `<span class="muted">前回の確定値（${esc(M.FINAL_BY[fin.by] ?? M.FINAL_BY.manual)}。いまは使いません）</span>` : ''}
             ${fin ? `<button type="button" class="link" data-act="final-clear" data-key="${esc(it.key)}">確定を取り消す</button>` : ''}</div>
-          ${ready ? '' : '<p class="hint">すべての担当課からこの項目の有効な提出値がそろうと確定できます。</p>'}</td>
+          ${ready ? '' : '<p class="hint">すべての担当課からこの項目の有効な提出値がそろうと確定できます。</p>'}</div>
+          <p class="relay-next" data-testid="multi-next">${next ? `<span class="relay-role">次に確認</span>${nextCheckHtml(next)}` : nextCheckHtml(null, '確定済み。次の作業はありません')}</p></div></td>
         <td class="caution">${esc(caution)}</td></tr>`);
       continue;
     }

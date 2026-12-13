@@ -231,3 +231,41 @@ button.small { min-height: 32px; padding: 2px 10px; font-size: .88rem; }
 tr.nav-target, li.nav-target { outline: 3px solid var(--focus); outline-offset: -3px; }
 .plan-cautions li { margin-bottom: 6px; }
 @media print { .return-bar { display: none !important; } }
+
+/* 受け渡し（水揚げの先へ）：渡す側を紺、受け取る側を白、次の確認を朱線で示す。色だけに頼らず「渡す側」「受け取る側」「次に確認」の文字を添える */
+:root { --relay-main: #203d74; --relay-text: #192f50; --relay-ground: #fff2ef; --relay-next: #e76e56; }
+.relay { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); gap: 6px 0; align-items: stretch; color: var(--relay-text); }
+.relay.done { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; }
+.relay-from { background: var(--relay-main); color: #fff; border-radius: 6px; padding: 6px 12px; line-height: 1.5; }
+.relay-to { background: #fff; border: 2px solid var(--relay-main); border-radius: 6px; padding: 6px 12px; line-height: 1.5; }
+.relay-from > b, .relay-to > b { display: block; font-weight: 700; }
+.relay-from > small, .relay-to > small { display: block; font-size: .85rem; }
+.relay-role { display: block; font-size: .78rem; letter-spacing: .04em; opacity: .9; }
+.relay-arrow { align-self: center; justify-self: center; width: 0; height: 0; border-top: 12px solid transparent; border-bottom: 12px solid transparent; border-left: 16px solid var(--relay-main); }
+.relay-next { grid-column: 1 / -1; margin: 0; padding: 4px 10px; background: var(--relay-ground); border-left: 4px solid var(--relay-next); border-radius: 0 6px 6px 0; }
+.relay.done .relay-next { border-left-color: var(--relay-main); background: #fff; }
+.relay-next .relay-role { display: inline; margin-right: 8px; color: var(--relay-text); }
+.next-check { color: var(--relay-text); border-bottom: 2px solid var(--relay-next); padding-bottom: 1px; }
+.next-done { color: var(--muted); }
+.relay-sec { margin: 8px 0 12px; max-width: 760px; }
+/* 複数課項目：渡す側（各課の提出値）は白地の内訳を紺の枠で囲み、受け取る側（確定値）は白 */
+.relay-multi .relay-from { background: #fff; color: var(--fg); border: 2px solid var(--relay-main); border-top-width: 6px; }
+.relay-multi .relay-from > .relay-role, .relay-multi .relay-to > .relay-role { font-weight: 700; color: var(--relay-main); opacity: 1; margin-bottom: 4px; }
+.relay-multi .relay-to { border-style: solid; border-width: 2px; }
+/* 狭い画面では、渡す順に上下へ積み、矢印も下向きにする */
+@media (max-width: 760px) {
+  .relay, .relay.done { grid-template-columns: minmax(0, 1fr); }
+  .relay-arrow { border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 14px solid var(--relay-main); border-bottom: 0; }
+}
+.review .relay-multi { min-width: 0; }
+@media (max-width: 1100px) { .review .relay-multi { grid-template-columns: minmax(0, 1fr); } .review .relay-multi .relay-arrow { border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 14px solid var(--relay-main); border-bottom: 0; } }
+@media print { .relay-sec { display: none; } }
+/* 狭い画面では、進捗の表を課ごとのカードにし、状態 → 次に確認 の順に上下へ積む */
+@media (max-width: 640px) {
+  .tbl[data-testid=progress] thead { display: none; }
+  .tbl[data-testid=progress], .tbl[data-testid=progress] tbody, .tbl[data-testid=progress] tr, .tbl[data-testid=progress] th, .tbl[data-testid=progress] td { display: block; width: 100%; }
+  .tbl[data-testid=progress] tr { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; padding: 4px 0; background: var(--card); }
+  .tbl[data-testid=progress] th, .tbl[data-testid=progress] td { border: 0; padding: 2px 10px; text-align: left; }
+  .tbl[data-testid=progress] td[data-label]::before { content: attr(data-label) "："; color: var(--muted); font-size: .85rem; }
+  .tbl[data-testid=progress] td.ops:empty { display: none; }
+}
