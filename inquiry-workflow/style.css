@@ -52,7 +52,7 @@ textarea { width: 100%; resize: vertical; }
 .file input { margin-left: 8px; }
 .assign-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
 @media (max-width: 960px) { .assign-layout { grid-template-columns: 1fr; } }
-.panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; position: sticky; top: 104px; max-height: calc(100vh - 120px); overflow: auto; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; position: sticky; top: calc(var(--top-h, 92px) + 12px); max-height: calc(100vh - var(--top-h, 92px) - 28px); overflow: auto; }
 .panel h2 { margin-top: 8px; font-size: 1.05rem; }
 .panel h2 small { display: block; font-weight: 400; color: var(--muted); font-size: .85rem; }
 .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; border-bottom: 1px solid var(--line2); padding-bottom: 8px; }
@@ -159,7 +159,7 @@ table.grid { border-collapse: collapse; table-layout: fixed; font-size: .82rem; 
 .ans-meter span, .ans-meter small { display: block; font-size: .8rem; color: var(--muted); }
 .ans-meter small.err { color: var(--err); font-weight: 700; }
 #save-alert { padding-bottom: 0; }
-.toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: 92px; background: var(--bg); z-index: 2; padding: 4px 0; border-bottom: 1px solid var(--line2); }
+.toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: var(--top-h, 92px); background: var(--bg); z-index: 2; padding: 4px 0; border-bottom: 1px solid var(--line2); }
 .sheet-sec { margin-top: 8px; }
 .q { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; margin: 10px 0; }
 .q h3 { margin: 4px 0 6px; }
@@ -212,3 +212,22 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   .print-only th, .print-only td { border: 1px solid #666; padding: 4px; text-align: left; white-space: pre-wrap; }
   body { background: #fff; }
 }
+
+/* 出力前確認からの移動と戻り */
+.return-bar { border-top: 1px solid var(--line2); background: var(--accent-bg); }
+.return-in { max-width: 1280px; margin: 0 auto; padding: 6px 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: .9rem; }
+.fix-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.fix-btns button { white-space: nowrap; }
+/* 狭い画面では、書き込まない項目の表を1件ずつのカードにする（列が細くなり理由・操作が読めなくなるため） */
+@media (max-width: 640px) {
+  .plan-pending thead { display: none; }
+  .plan-pending, .plan-pending tbody, .plan-pending tr, .plan-pending td { display: block; width: 100%; }
+  .plan-pending tr { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; padding: 4px 0; }
+  .plan-pending td { border: 0; padding: 2px 10px; }
+  .plan-pending td::before { content: attr(data-label) "："; color: var(--muted); font-size: .85rem; }
+}
+button.small { min-height: 32px; padding: 2px 10px; font-size: .88rem; }
+.nav-target, .nav-target > td, .nav-target > th { background: var(--accent-bg) !important; }
+tr.nav-target, li.nav-target { outline: 3px solid var(--focus); outline-offset: -3px; }
+.plan-cautions li { margin-bottom: 6px; }
+@media print { .return-bar { display: none !important; } }

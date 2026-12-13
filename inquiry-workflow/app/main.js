@@ -5,7 +5,7 @@ import { verifyWriteBack } from '../lib/xlsx-verify.js';
 import * as M from './model.js';
 import { S, zip, load, save, reset, bytesToB64, sourceBytes, layout, answerUrl } from './store.js';
 import { esc, gridHtml, dialogHtml, savedText, deptBadge } from './ui.js';
-import { coordinatorHtml, selPanelHtml, selectedKeys, addSelectedAsInput } from './views-coordinator.js';
+import { coordinatorHtml, selPanelHtml, selectedKeys, addSelectedAsInput, returnBarHtml } from './views-coordinator.js';
 import { answerHtml, precheckHtml, printAnswersHtml, groupsFor, tableErrorsHtml, pasteResultHtml, pasteHead } from './views-answer.js';
 import { applySampleAssignment, applySampleSubmissions } from './sample.js';
 
@@ -74,6 +74,7 @@ function render() {
   document.querySelectorAll('[data-role]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === S.ui.role)));
   document.body.dataset.view = S.ui.role;
   app.innerHTML = S.ui.role === 'answer' ? answerHtml() : coordinatorHtml();
+  renderReturnBar();
   const n = S.state.log.length;
   document.getElementById('log-count').textContent = n ? `（${n}件）` : '';
   if (S.ui.role === 'coordinator' && S.ui.tab === 'assign' && S.state.inquiry) markSelection();
@@ -84,6 +85,71 @@ function render() {
     S.ui.focusKey = null;
     if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
   }
+}
+
+// ---- 出力前確認からの移動と戻り ---------------------------------------------------
+// 画面操作用の一時的な状態（保存しない）。returnTo＝移動元の一覧と項目、backFrom＝戻った直後に結果を示す項目。
+function renderReturnBar() {
+  const bar = document.getElementById('return-bar');
+  const html = returnBarHtml();
+  bar.innerHTML = html;
+  bar.hidden = !html;
+  // 固定ヘッダーの高さが変わるので、追従する要素（割当てのパネル・回答画面の操作列）の位置をそろえる
+  document.documentElement.style.setProperty('--top-h', `${document.querySelector('.top').offsetHeight}px`);
+}
+/** 移動先の要素を見つけやすくする：画面の中央へスクロールし、強調して、フォーカスを移す（操作は実行しない）。 */
+function showTarget(target, focusEl = target) {
+  if (!target) return;
+  app.querySelectorAll('.nav-target').forEach((x) => x.classList.remove('nav-target'));
+  target.classList.add('nav-target');
+  target.scrollIntoView({ block: 'center' });
+  if (!focusEl.matches('button, input, select, textarea, a[href], [tabindex]')) focusEl.setAttribute('tabindex', '-1');
+  focusEl.focus({ preventScroll: true });
+}
+function gotoItem(it) {
+  Object.assign(S.ui, { role: 'coordinator', tab: 'assign', sheet: it.sheet, lastChange: null,
+    sel: { sheet: it.sheet, c1: it.col, r1: it.row, c2: it.col, r2: it.row } });
+  render();
+  app.querySelector(`#assign-grid td[data-ref="${CSS.escape(it.cell)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+  document.querySelector('#sel-panel')?.scrollIntoView({ block: 'nearest' });
+}
+function fixGoto(el) {
+  const it = S.state.items[el.dataset.key];
+  if (!it) return;
+  const to = el.dataset.to;
+  S.ui.returnTo = { key: it.key, list: el.dataset.list, label: `${it.sheet} ${it.cell} ${it.label}` };
+  S.ui.backFrom = null;
+  if (to === 'assign') {
+    gotoItem(it);
+    document.querySelector('#sel-panel h2')?.setAttribute('tabindex', '-1');
+    document.querySelector('#sel-panel h2')?.focus({ preventScroll: true });
+    return;
+  }
+  Object.assign(S.ui, { role: 'coordinator', lastChange: null, tab: to === 'request' ? 'request' : 'progress' });
+  render();
+  if (to === 'request') return showTarget(app.querySelector('[data-act=open]') ?? app.querySelector('h2'));
+  if (to === 'progress') return showTarget(app.querySelector(`[data-dept-row="${CSS.escape(el.dataset.dept)}"]`));
+  // 回答の確認：絞り込みで対象行が隠れていたら「すべて」にする
+  const rowOf = () => app.querySelector(`[data-item-row="${CSS.escape(it.key)}"]`);
+  if (!rowOf()) { S.ui.filter = 'all'; render(); }
+  const row = rowOf();
+  showTarget(row, to === 'final' ? row?.querySelector('[data-final]') ?? row : row);
+}
+function backToOutput() {
+  const back = S.ui.returnTo;
+  Object.assign(S.ui, { role: 'coordinator', tab: 'output', returnTo: null, backFrom: back, lastChange: null });
+  history.replaceState(null, '', location.pathname + location.search); // 回答部署の画面（#answer）から戻るときも、とりまとめ部署の画面にする
+  render(); // 出力計画は描画のたびに最新の状態から作り直す
+  if (!back) return;
+  // 元の一覧の該当行へ。解消して消えたときは同じ一覧（なければ件数）を示す
+  const list = back.list === 'cautions' ? 'plan-cautions-list' : 'plan-pending-list';
+  const row = app.querySelector(`[data-testid="${list}"] [data-plan-key="${CSS.escape(back.key)}"]`);
+  const note = app.querySelector('[data-testid=back-note]');
+  if (row) return showTarget(row);
+  note?.scrollIntoView({ block: 'center' });
+  const head = document.getElementById(list);
+  if (head) head.focus({ preventScroll: true });
+  else if (note) { note.setAttribute('tabindex', '-1'); note.focus({ preventScroll: true }); }
 }
 
 let toastTimer;
@@ -117,7 +183,7 @@ function register(bytes, name, title) {
   }
   M.registerSource(S.state, { title, sourceName: name, sourceB64: bytesToB64(bytes), descriptions: describeCandidates(L) });
   S.layout = L;
-  Object.assign(S.ui, { registerError: null, tab: 'assign', sheet: null, sel: null, output: null, lastChange: null, pasteResult: null, pasteUndo: null });
+  Object.assign(S.ui, { registerError: null, tab: 'assign', sheet: null, sel: null, output: null, lastChange: null, pasteResult: null, pasteUndo: null, returnTo: null, backFrom: null });
   if (bad.length) toast(`扱えないシートがあります：${bad.join('、')}`);
   commit(`原票を登録（入力セル候補 ${Object.keys(S.state.items).length}、非表示シート ${L.hiddenSheets.length}）`);
 }
@@ -214,7 +280,7 @@ function changeNote() {
 // ---- クリック操作 -----------------------------------------------------------
 const actions = {
   role: (el) => { S.ui.role = el.dataset.role; if (S.ui.role === 'coordinator') history.replaceState(null, '', location.pathname + location.search); render(); },
-  tab: (el) => { S.ui.tab = el.dataset.tab; S.ui.lastChange = null; render(); window.scrollTo(0, 0); },
+  tab: (el) => { S.ui.tab = el.dataset.tab; S.ui.lastChange = null; S.ui.backFrom = null; render(); window.scrollTo(0, 0); },
   'load-sample': () => loadSample(),
   sheet: (el) => { S.ui.sheet = el.dataset.sheet; S.ui.sel = null; S.ui.lastChange = null; render(); },
   'select-range': () => selectByText(document.getElementById('range-input').value),
@@ -257,13 +323,11 @@ const actions = {
   // 担当未確認の一覧などから、原票の該当シート・セルを選んだ状態で割当て画面を開く
   'goto-item': (el) => {
     const it = S.state.items[el.dataset.key];
-    if (!it) return;
-    Object.assign(S.ui, { role: 'coordinator', tab: 'assign', sheet: it.sheet, lastChange: null,
-      sel: { sheet: it.sheet, c1: it.col, r1: it.row, c2: it.col, r2: it.row } });
-    render();
-    app.querySelector(`#assign-grid td[data-ref="${CSS.escape(it.cell)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
-    document.querySelector('#sel-panel')?.scrollIntoView({ block: 'nearest' });
+    if (it) gotoItem(it);
   },
+  // 出力前確認の「書き込まない項目」「注意」から、理由に応じた確認・修正先へ移動する（移動だけで操作は実行しない）
+  fix: (el) => fixGoto(el),
+  'back-to-output': () => backToOutput(),
   'dismiss-migration': () => { S.state.ownerMigration = null; commit('担当の移行の案内を閉じる'); },
   copy: async (el) => {
     const url = answerUrl();
@@ -396,7 +460,7 @@ const actions = {
     openDialog('最初からやり直す', '<p>登録した原票・割当て・回答・差戻しの記録を、このブラウザからすべて消します。</p>',
       '<button type="button" data-act="close-dialog">やめる</button><button type="button" class="danger" data-act="reset-ok">消してやり直す</button>');
   },
-  'reset-ok': () => { reset(); closeDialog(); render(); toast('最初の状態に戻しました'); },
+  'reset-ok': () => { reset(); Object.assign(S.ui, { returnTo: null, backFrom: null }); closeDialog(); render(); toast('最初の状態に戻しました'); },
 };
 
 document.addEventListener('click', (e) => {
