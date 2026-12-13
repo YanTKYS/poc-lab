@@ -110,3 +110,45 @@ export function formatAnswer(item, answer) {
   if (p.state === 'error') return `${answer.raw}（誤り）`;
   return item.type === 'percent' ? `${p.value}％` : String(p.value);
 }
+
+// ---- 受け渡し（誰が何を受け取り、次に何をするか） ------------------------------------
+// 既存の担当・提出状態・差戻し・追加回答・確定の判定（業務モデル）だけから表示する。件数・担当を推測しない。
+const COORD_NAME = () => `${M.deptName(M.COORDINATOR)}（とりまとめ）`;
+
+/**
+ * 課とりまとめ部署の間の受け渡し。from＝渡す側、to＝受け取る側、what＝渡すもの、next＝次に確認すること（誰が・何を）。
+ * done＝この課の受け渡しが済み、次の作業がない（矢印を出さない）。
+ */
+export function deptRelay(st, dept) {
+  const name = M.deptName(dept) + (dept === M.COORDINATOR ? '（自課）' : '');
+  const status = M.deptStatus(st, dept);
+  const toCoord = (what, next) => ({ from: name, to: COORD_NAME(), what, next: { who: name, text: next }, done: false });
+  const toDept = (what, next) => ({ from: COORD_NAME(), to: name, what, next: { who: name, text: next }, done: false });
+  const returns = M.openReturns(st, dept).length;
+  const added = M.additionalItems(st, dept).length;
+  switch (status) {
+    case 'none': return toCoord('担当項目の回答', '回答を入力して提出する');
+    case 'draft': return toCoord('担当項目の回答（作成中）', '入力を終えて提出する');
+    case 'returned': return toDept(`差戻し ${returns}件${added ? `・提出後に追加された ${added}項目` : ''}`, `差戻し${added ? 'と追加項目' : ''}に対応して再提出する`);
+    case 'additional': return toDept(`提出後に追加された ${added}項目`, '追加された項目に回答して再提出する');
+    case 'modified': return toCoord(`提出後の修正 ${M.unsentEdits(st, dept).length}件（未提出）`, '修正を再提出する');
+    case 'resubmit': return toCoord('担当項目の回答（前回提出値を確認できない）', '回答を確認して再提出する');
+    default: return { from: name, to: COORD_NAME(), what: '提出値', next: null, done: true };
+  }
+}
+
+/** 一覧に添える「次に確認すること」（誰が・何を）。完了していれば次の作業がないことを示す。 */
+export function nextCheckHtml(next, doneText = '次の作業なし') {
+  if (!next) return `<span class="next-done">${esc(doneText)}</span>`;
+  return `<span class="next-check"><b>${esc(next.who)}</b>：${esc(next.text)}</span>`;
+}
+
+/** 渡す側 → 受け取る側 と、次に確認すること。完了後は矢印を外す。DOMの順も渡す順にする。 */
+export function relayHtml(r, { doneText = '受け渡し済み。次の作業はありません' } = {}) {
+  return `<div class="relay${r.done ? ' done' : ''}" data-testid="relay">
+    <div class="relay-from"><span class="relay-role">渡す側</span><b>${esc(r.from)}</b><small>${esc(r.what)}</small></div>
+    ${r.done ? '' : '<span class="relay-arrow" aria-hidden="true"></span>'}
+    <div class="relay-to"><span class="relay-role">受け取る側</span><b>${esc(r.to)}</b></div>
+    <p class="relay-next">${r.done ? `<span class="next-done">${esc(doneText)}</span>` : `<span class="relay-role">次に確認</span>${nextCheckHtml(r.next)}`}</p>
+  </div>`;
+}

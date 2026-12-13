@@ -2,7 +2,7 @@
 import { colName } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, originalText } from './store.js';
-import { esc, fmtTime, fmtDeadline, deptBadge, answerText, savedText, itemPlace } from './ui.js';
+import { esc, fmtTime, fmtDeadline, deptBadge, answerText, savedText, itemPlace, deptRelay, relayHtml } from './ui.js';
 
 export function answerHtml() {
   const st = S.state;
@@ -237,6 +237,7 @@ function deptHtml(dept) {
       <small id="saved-at" class="${S.ui.saveError ? 'err' : ''}">${esc(savedText())}</small></div>
   </div>
   <p class="hint">問合せ先：${esc(M.deptName(M.COORDINATOR))}（とりまとめ）　<button type="button" class="link" data-act="switch-dept">課を切り替える</button></p>
+  <section class="relay-sec" aria-label="受け渡し">${relayHtml(deptRelay(st, dept), { doneText: '提出済み。この課の次の作業はありません（とりまとめ部署が確認します）' })}</section>
   ${locked ? `<div class="alert ok" role="status">提出済みです（${fmtTime(st.submitted[dept])}）。直したいときは、提出を取り消してから修正し、もう一度提出してください。
       <button type="button" data-act="withdraw">提出を取り消して修正する</button></div>` : ''}
   ${status === 'returned' ? '<div class="alert warn" role="status">差戻しがあります。下の項目を確認して、再提出してください。</div>' : ''}

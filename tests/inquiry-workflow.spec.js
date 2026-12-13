@@ -1267,3 +1267,46 @@ test('出力前確認：受付前は②依頼へ、担当未確認は①の該�
   await expect(page.locator('.tabs [aria-current=step]')).toHaveText('④ 確認用Excel（ドラフト）');
   await expect(pendingRow(page, '基本情報 D9')).toBeFocused();
 });
+
+// ---- 受け渡しの表示（Issue #41：独立適用検証） ----
+test('受け渡し：提出・確定・差戻しの前後で、渡す側・受け取る側・次に確認することが既存の状態どおりに変わる', async ({ page }) => {
+  await openedWithSample(page);
+  await tab(page, '③ 進捗・集約');
+  const next = (dept) => page.locator(`[data-dept-row=${dept}] [data-testid=next-check]`);
+  await expect(next('shimin')).toHaveText('市民課：回答を入力して提出する');
+  await pickDept(page, '市民課');
+  const relay = page.locator('.relay-sec [data-testid=relay]');
+  await expect(relay.locator('.relay-from')).toContainText('市民課');
+  await expect(relay.locator('.relay-to')).toContainText('デジタル推進課（とりまとめ）');
+  await expect(relay.locator('.relay-arrow')).toHaveCount(1);
+
+  // 全課提出後：課の次の作業はなく矢印を外す。問12は、とりまとめ部署が確定する
+  await role(page, 'とりまとめ部署');
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await expect(next('shimin')).toHaveText('提出済み・この課の次の作業なし');
+  await page.selectOption('#filter', 'all');
+  const multi16 = page.getByTestId('review').locator('tr', { hasText: '問12' });
+  await expect(multi16.getByTestId('multi-next')).toHaveText('次に確認デジタル推進課（とりまとめ）：各課の提出値を確認して確定値を確定する');
+  // 未反映の入力（候補の採用だけ）では、確定済みの表示にしない
+  await multi16.getByRole('button', { name: /合計 3＋2＝5 を採用/ }).click();
+  await expect(multi16.getByTestId('multi-next')).toContainText('確定値を確定する');
+  await multi16.getByRole('button', { name: 'この値で確定' }).click();
+  await expect(multi16.getByTestId('multi-next')).toHaveText('確定済み。次の作業はありません');
+  await expect(multi16.locator('.relay-arrow')).toHaveCount(0);
+
+  // 市民課だけ差し戻すと、とりまとめ部署 → 市民課 の受け渡しになり、問12は市民課を待つ
+  await multi16.locator('li[data-part=shimin]').getByRole('button', { name: 'この課に差し戻す' }).click();
+  await page.fill('#return-reason', '窓口数を再確認してください');
+  await page.getByRole('button', { name: '差し戻す', exact: true }).click();
+  await expect(next('shimin')).toHaveText('市民課：差戻しに対応して再提出する');
+  await expect(next('zeimu')).toHaveText('提出済み・この課の次の作業なし');
+  await expect(multi16.getByTestId('multi-next')).toHaveText('次に確認市民課：有効な提出値を渡す（提出・再提出）');
+  await pickDept(page, '市民課');
+  await expect(relay.locator('.relay-from')).toContainText('デジタル推進課（とりまとめ）差戻し 1件');
+  await expect(relay.locator('.relay-to')).toContainText('市民課');
+  await page.locator('.returns [data-key="取組状況!C16"]').fill('4');
+  await submitDept(page, '再提出する');
+  await expect(relay.locator('.relay-arrow')).toHaveCount(0);
+  await expect(relay).toContainText('提出済み。この課の次の作業はありません');
+});
