@@ -24,6 +24,20 @@ export const deptBadge = (state, dept) => `<span class="badge st-${M.deptStatus(
 /** 項目の位置と見出し（「取組状況 C9 問4 …」）。 */
 export const itemPlace = (it) => `${it.sheet} ${it.cell}　${it.label}`;
 
+// ---- 照合の札（朝せりの札） ----------------------------------------------------
+// 回答票（控え）と回答の確認（本票）の同じ位置に、項目の識別情報を属性名付きで繰り返す。
+// 新しい符号・番号は作らない。既存の項目キー（シート名＋セル位置）と担当課だけを示す。
+// セル位置だけでは別シートの同じ番地と区別できないため、シート名と必ず組にする。
+
+/** 項目の札：シート名とセル位置の組（項目キーと同じ）。複数課の回答では dept で回答課（回答を特定する属性）を添える。 */
+export function tagHtml(it, { dept } = {}) {
+  const id = dept ? ` ${deptIdHtml(dept)}` : '';
+  return `<span class="tag" data-tag="${esc(it.key)}"><span class="tag-key"><span class="tag-head"><span class="tag-attr">シート</span> <span class="tag-sheet">${esc(it.sheet)}</span></span> <span class="tag-cell"><span class="tag-attr">セル</span> <code class="tag-code">${esc(it.cell)}</code></span></span>${id}</span>`;
+}
+
+/** 複数課回答の1件を特定する回答課の印（札の行で共有キーを示し、内訳ではこちらで見分ける）。 */
+export const deptIdHtml = (dept) => `<span class="tag-id"><span class="tag-attr">回答課</span> <b>${esc(M.deptName(dept))}</b></span>`;
+
 /** 項目を担当課の短い名前で表す（色だけに頼らない）。担当未確認・自課担当・他課担当・複数課担当を区別する。 */
 export function ownerChip(item) {
   if (!item.depts.length) return '<span class="chip c-none" title="担当未確認（どの課の回答対象でもありません）">未確認</span>';

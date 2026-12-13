@@ -269,3 +269,38 @@ tr.nav-target, li.nav-target { outline: 3px solid var(--focus); outline-offset: 
   .tbl[data-testid=progress] td[data-label]::before { content: attr(data-label) "："; color: var(--muted); font-size: .85rem; }
   .tbl[data-testid=progress] td.ops:empty { display: none; }
 }
+/* 照合の札（朝せりの札）：回答票（控え）と回答の確認（本票）の同じ位置に、項目の識別情報（シート・セル）を属性名付きで示す。
+   見出しは青地に白、セル位置は朱の等幅。回答を特定する回答課はミシン目（破線）で区切る。色だけに頼らず属性名を必ず添える */
+:root { --tag-main: #063e98; --tag-text: #112d58; --tag-ground: #e8f0fa; --tag-mark: #db4424; --tag-code: #b83518; }
+.tag { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: 4px 6px; color: var(--tag-text); line-height: 1.4; font-size: .88rem; vertical-align: middle; }
+.tag-key { display: inline-flex; border: 1px solid var(--tag-main); border-radius: 4px; overflow: hidden; background: #fff; max-width: 100%; }
+.tag-head { background: var(--tag-main); color: #fff; font-weight: 700; padding: 2px 8px; overflow-wrap: anywhere; }
+.tag-cell { padding: 2px 8px; border-left: 3px solid var(--tag-mark); white-space: nowrap; }
+.tag-attr { font-size: .72rem; font-weight: 400; letter-spacing: .04em; }
+.tag-head .tag-attr { opacity: .9; }
+.tag-cell .tag-attr, .tag-id .tag-attr { color: var(--tag-text); }
+.tag-code { font-family: ui-monospace, "SFMono-Regular", Consolas, "BIZ UDGothic", monospace; font-size: 1rem; font-weight: 700; color: var(--tag-code); }
+.tag-id { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border: 1px dashed var(--tag-main); border-radius: 4px; background: var(--tag-ground); white-space: nowrap; }
+.field-tag { margin: 0 0 4px; }
+.review td.pos { width: 8.5em; }
+.review td.pos .tag-key { flex-direction: column; }
+.review td.pos .tag-head { white-space: nowrap; }
+.review td.pos .tag-cell { border-left: 0; border-top: 3px solid var(--tag-mark); }
+.parts .tag-id { font-size: .88rem; }
+.parts > li.part-match { background: var(--tag-ground); border-left: 4px solid var(--tag-mark); padding: 2px 6px; }
+.match-mark { margin-left: 6px; font-size: .78rem; font-weight: 700; color: var(--tag-code); }
+/* 狭い画面では、回答の確認の表を項目ごとのカードにし、札（シート・セル）を先頭の見出しにする */
+@media (max-width: 640px) {
+  .review thead { display: none; }
+  .review, .review tbody, .review tr, .review td { display: block; width: 100%; box-sizing: border-box; }
+  .review tr { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; background: var(--card); overflow: hidden; }
+  .review td { border: 0; padding: 2px 10px; max-width: none !important; }
+  .review td.pos { background: var(--tag-ground); border-bottom: 1px dashed var(--tag-main); padding: 6px 10px; }
+  .review td.pos { width: 100%; }
+  .review td.pos .tag-key { flex-direction: row; }
+  .review td.pos .tag-cell { border-top: 0; border-left: 3px solid var(--tag-mark); }
+  .review td[data-label]::before { content: attr(data-label) "："; display: block; color: var(--muted); font-size: .8rem; }
+  .review tr.has-caution td:first-child { border-left: 0; }
+  .review tr.has-caution { border-left: 4px solid #e8963a; }
+  .review td.multi-cell { padding: 4px 6px; }
+}

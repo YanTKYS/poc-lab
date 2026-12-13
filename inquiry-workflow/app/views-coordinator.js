@@ -2,7 +2,7 @@
 import { describeCell, refOf, colName, REASON_LABEL } from '../lib/xlsx-layout.js';
 import * as M from './model.js';
 import { S, layout, answerUrl, originalText } from './store.js';
-import { esc, fmtTime, deptBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer, deptRelay, nextCheckHtml } from './ui.js';
+import { esc, fmtTime, deptBadge, ownerChip, gridHtml, legendHtml, answerText, formatAnswer, deptRelay, nextCheckHtml, tagHtml, deptIdHtml } from './ui.js';
 
 const TABS = [['assign', '① 割当て'], ['request', '② 依頼'], ['progress', '③ 進捗・集約'], ['output', '④ 確認用Excel（ドラフト）']];
 
@@ -294,7 +294,9 @@ function partHtml(st, it, d) {
   else if (last) notes.push(`<span class="muted">差戻し「${esc(last.reason)}」→ ${last.before === last.after ? `値は変更なしで再提出${last.reply ? `（返答「${esc(last.reply)}」）` : ''}` : `再提出で修正（${esc(last.before || '空欄')} → ${esc(last.after || '空欄')}）`}</span>`);
   if (!open && status !== 'submitted') notes.push(`<span class="muted">課の状態：${esc(M.statusLabel(st, d))}</span>`);
   const blocker = M.returnBlocker(st, it.key, d);
-  return `<li data-part="${d}"><b>${esc(M.deptName(d))}</b>：<span class="part-ans">${reviewAnswerHtml(st, it, d)}</span>
+  // 絞り込みの課と一致する回答には、印と文字を添える（他課の回答も消さずに残す）
+  const match = S.ui.filter === d;
+  return `<li data-part="${d}"${match ? ' class="part-match"' : ''}>${deptIdHtml(d)}${match ? '<span class="match-mark">◆ 絞り込み中の課</span>' : ''}：<span class="part-ans">${reviewAnswerHtml(st, it, d)}</span>
     ${notes.length ? `<div class="part-notes">${notes.join('<br>')}</div>` : ''}
     <div class="btn-row">${blocker ? '' : `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">この課に差し戻す</button>`}</div>
     ${historyHtml(it.key, d)}</li>`;
@@ -331,12 +333,12 @@ function reviewHtml() {
   const rows = [];
   for (const it of M.itemList(st)) {
     const owners = M.ownersOf(it);
-    const pos = `${esc(it.sheet)} ${esc(it.cell)}`;
+    const pos = tagHtml(it);
     if (M.isUnconfirmed(it)) {
       if (f !== 'caution' && f !== 'all') continue;
-      rows.push(`<tr class="has-caution" data-unconfirmed="1" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
-        <td><span class="chip c-none">未確認</span></td><td class="ans"><span class="muted">回答の対象外</span></td>
-        <td class="caution">担当未確認：どの課にも依頼していないため、確認用Excelには書き込みません（原票のまま）
+      rows.push(`<tr class="has-caution" data-unconfirmed="1" data-item-row="${esc(it.key)}"><td class="pos">${pos}</td><td data-label="見出し">${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
+        <td data-label="回答課"><span class="chip c-none">未確認</span></td><td class="ans" data-label="回答"><span class="muted">回答の対象外</span></td>
+        <td class="caution" data-label="注意・操作">担当未確認：どの課にも依頼していないため、確認用Excelには書き込みません（原票のまま）
           <div class="btn-row"><button type="button" data-act="goto-item" data-key="${esc(it.key)}">担当を決める</button></div></td></tr>`);
       continue;
     }
@@ -361,8 +363,8 @@ function reviewHtml() {
       // 次に確認すること：有効な提出値がそろうまでは待っている課、そろったらとりまとめ部署。確定済みなら次の作業なし
       const next = fs === 'ok' ? null : waitingNames.length ? { who: waitingNames.join('・'), text: '有効な提出値を渡す（提出・再提出）' }
         : { who: coord, text: fs === 'none' ? '各課の提出値を確認して確定値を確定する' : '回答を見直して確定し直す' };
-      rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
-        <td colspan="2"><div class="relay relay-multi${next ? '' : ' done'}">
+      rows.push(`<tr class="multi-row${caution ? ' has-caution' : ''}" data-final-status="${fs}" data-item-row="${esc(it.key)}"><td class="pos">${pos}</td><td data-label="見出し">${esc(it.label)}<br><span class="chip c-multi">複数${owners.length}課</span></td>
+        <td colspan="2" class="multi-cell"><div class="relay relay-multi${next ? '' : ' done'}">
           <div class="relay-from"><span class="relay-role">渡す側：各担当課の提出値</span><ul class="parts">${parts}</ul></div>
           ${next ? '<span class="relay-arrow" aria-hidden="true"></span>' : ''}
           <div class="relay-to"><span class="relay-role">受け取る側：${esc(coord)}が確定する値</span>
@@ -375,7 +377,7 @@ function reviewHtml() {
             ${fin ? `<button type="button" class="link" data-act="final-clear" data-key="${esc(it.key)}">確定を取り消す</button>` : ''}</div>
           ${ready ? '' : '<p class="hint">すべての担当課からこの項目の有効な提出値がそろうと確定できます。</p>'}</div>
           <p class="relay-next" data-testid="multi-next">${next ? `<span class="relay-role">次に確認</span>${nextCheckHtml(next)}` : nextCheckHtml(null, '確定済み。次の作業はありません')}</p></div></td>
-        <td class="caution">${esc(caution)}</td></tr>`);
+        <td class="caution" data-label="注意">${esc(caution)}</td></tr>`);
       continue;
     }
     const d = owners[0];
@@ -395,18 +397,18 @@ function reviewHtml() {
     else if (p.state === 'error') notes.push(`入力に誤り：${p.error}`);
     const caution = notes.join('／');
     if (f === 'caution' ? !caution : f !== 'all' && f !== d) continue;
-    rows.push(`<tr class="${caution ? 'has-caution' : ''}" data-item-row="${esc(it.key)}"><td>${pos}</td><td>${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
-      <td>${esc(M.deptName(d))}</td>
-      <td class="ans">${reviewAnswerHtml(st, it, d)}${historyHtml(it.key, d)}</td>
-      <td class="caution">${esc(caution)}
+    rows.push(`<tr class="${caution ? 'has-caution' : ''}" data-item-row="${esc(it.key)}"><td class="pos">${pos}</td><td data-label="見出し">${esc(it.label)}${it.optional ? ' <span class="opt">任意</span>' : ''}</td>
+      <td data-label="回答課">${esc(M.deptName(d))}</td>
+      <td class="ans" data-label="回答">${reviewAnswerHtml(st, it, d)}${historyHtml(it.key, d)}</td>
+      <td class="caution" data-label="注意・操作">${esc(caution)}
         <div class="btn-row">${!M.returnBlocker(st, it.key, d) ? `<button type="button" data-act="return" data-key="${esc(it.key)}" data-dept="${d}">差戻し</button>` : ''}
           ${hasAnswer && status === 'submitted' ? `<button type="button" data-act="edit" data-key="${esc(it.key)}" data-dept="${d}">編集</button>` : ''}</div></td></tr>`);
   }
   return `<label class="fld inline">表示 <select id="filter">
-      <option value="caution"${f === 'caution' ? ' selected' : ''}>注意のある項目だけ</option>
-      <option value="all"${f === 'all' ? ' selected' : ''}>すべて</option>
-      ${M.DEPTS.filter((d) => M.itemsOf(st, d.id).length).map((d) => `<option value="${d.id}"${f === d.id ? ' selected' : ''}>${esc(d.name)}の項目</option>`).join('')}</select></label>
-    ${rows.length ? `<table class="tbl review" data-testid="review"><thead><tr><th>位置</th><th>見出し</th><th>回答課</th><th>回答</th><th>注意・操作</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+      <optgroup label="項目の状態"><option value="caution"${f === 'caution' ? ' selected' : ''}>注意のある項目だけ</option>
+      <option value="all"${f === 'all' ? ' selected' : ''}>すべて</option></optgroup>
+      <optgroup label="回答課（複数課の項目は他課の回答も残す）">${M.DEPTS.filter((d) => M.itemsOf(st, d.id).length).map((d) => `<option value="${d.id}"${f === d.id ? ' selected' : ''}>${esc(d.name)}の項目</option>`).join('')}</optgroup></select></label>
+    ${rows.length ? `<table class="tbl review" data-testid="review"><thead><tr><th>項目（シート・セル）</th><th>見出し</th><th>回答課</th><th>回答</th><th>注意・操作</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
     : `<p class="empty">${f === 'caution' ? '注意のある項目はありません。' : '該当する項目はありません。'}</p>`}`;
 }
 
