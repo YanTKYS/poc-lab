@@ -304,3 +304,22 @@ tr.nav-target, li.nav-target { outline: 3px solid var(--focus); outline-offset: 
   .review tr.has-caution { border-left: 4px solid #e8963a; }
   .review td.multi-cell { padding: 4px 6px; }
 }
+
+/* ③進捗：入力済み（必須）を全課共通の目盛りで比べるレーン（三村のハーレー） */
+:root { --lane-main: #1f4e8c; --lane-ground: #eef3f8; }
+.tbl[data-testid=progress] th.lane-head, .tbl[data-testid=progress] td.lane-cell { min-width: 180px; width: 22%; }
+.tbl[data-testid=progress] td.num { font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) { .tbl[data-testid=progress] th.lane-head, .tbl[data-testid=progress] td.lane-cell { min-width: 110px; width: auto; } }
+.lane-axis { display: flex; justify-content: space-between; margin-top: 2px; padding-top: 2px; border-top: 2px solid var(--lane-main); color: var(--lane-main); font-size: .78rem; font-variant-numeric: tabular-nums; line-height: 1.4; }
+.tbl small.lane-axis-note { font-weight: 400; font-size: .75rem; }
+.lane-track { display: block; position: relative; height: 14px; margin: 4px 0 2px; background: var(--lane-ground); border-right: 2px dashed var(--lane-main); }
+.lane-req { display: block; height: 100%; background: #fff; outline: 1px solid var(--lane-main); outline-offset: -1px; }
+.lane-done { display: block; height: 100%; background: var(--lane-main); }
+.tbl small.lane-scale { display: none; }
+.tbl small.lane-none { color: var(--muted); }
+@media (max-width: 640px) {
+  .tbl[data-testid=progress] tr { margin-bottom: 12px; }
+  .tbl[data-testid=progress] th.lane-head, .tbl[data-testid=progress] td.lane-cell { min-width: 0; width: 100%; }
+  .tbl small.lane-scale { display: block; }
+}
+@media print { .lane-track, .tbl small.lane-scale { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

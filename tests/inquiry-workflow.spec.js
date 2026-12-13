@@ -1343,3 +1343,62 @@ test('照合の札：同じセル位置の別シート・複数課の回答を�
   await expect(page.locator('.field[data-field="取組状況!C17"] .field-tag .tag')).toHaveText('シート 取組状況 セル C17 回答課 税務課');
   await expect(page.locator('.field[data-field="取組状況!C9"] .field-tag .tag')).toHaveText('シート 取組状況 セル C9');
 });
+
+test('③進捗の入力済み（必須）の棒は全課共通の目盛りで描き、必須項目のない課は算出不可と示す', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '架空の原票を読み込む' }).click();
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '例の割当てを適用する' }).click();
+  // 税務課の必須項目（C9:C10・C16:C17）をすべて任意にする → 税務課の必須は0件
+  await page.getByRole('tab', { name: /取組状況/ }).click();
+  for (const range of ['C9:C10', 'C16:C17']) {
+    await page.fill('#range-input', range);
+    await page.press('#range-input', 'Enter');
+    await page.locator('#sel-panel').getByRole('button', { name: '任意項目にする' }).click();
+  }
+  await tab(page, '② 依頼');
+  await page.getByRole('button', { name: '回答の受付を始める' }).click();
+  await tab(page, '③ 進捗・集約');
+  const progress = page.getByTestId('progress');
+
+  // 各課の枠＝必須項目数、塗り＝入力済みを、同じ上限（必須項目数の最大）に対する長さで描く
+  const lanes = async () => progress.locator('tr[data-dept-row]').evaluateAll((rows) => rows.map((tr) => {
+    const cell = tr.querySelector('.lane-cell');
+    const [done, required] = cell.firstChild.textContent.split('/').map((s) => Number(s.trim()));
+    const w = (sel) => cell.querySelector(sel)?.getBoundingClientRect().width;
+    return { dept: tr.dataset.deptRow, done, required, track: w('.lane-track'), req: w('.lane-req'), fill: w('.lane-done'), text: cell.textContent };
+  }));
+  const check = async () => {
+    const all = await lanes();
+    const max = Math.max(...all.map((l) => l.required));
+    await expect(progress.locator('.lane-axis')).toContainText(`${max}件`);
+    for (const l of all) {
+      if (!l.required) {
+        expect(l.track, `${l.dept}は棒を出さない`).toBeUndefined();
+        expect(l.text).toContain('必須項目なし（割合は算出不可）');
+        continue;
+      }
+      expect(l.text).toContain(`目盛り 0〜${max}件（全課共通）`);
+      expect(Math.abs(l.req - (l.track - 2) * l.required / max), `${l.dept}の枠`).toBeLessThan(1.5);
+      expect(Math.abs(l.fill - (l.track - 2) * l.done / max), `${l.dept}の塗り`).toBeLessThan(1.5);
+    }
+    return all;
+  };
+  const opened = await check();
+  expect(opened.find((l) => l.dept === 'zeimu')).toMatchObject({ done: 0, required: 0 });
+  expect(opened.every((l) => l.done === 0)).toBe(true);
+
+  // 提出・提出取消し後の入力の変更に追従する
+  await page.locator('summary', { hasText: 'デモ用ショートカット' }).click();
+  await page.getByRole('button', { name: '回答例を入力して全課を提出済みにする' }).click();
+  await expect(progress.locator('.badge', { hasText: '提出済み' })).toHaveCount(6);
+  const submitted = await check();
+  expect(submitted.filter((l) => l.required).every((l) => l.done === l.required)).toBe(true);
+
+  await pickDept(page, '福祉課');
+  await page.getByRole('button', { name: '提出を取り消して修正する' }).click();
+  await field(page, '取組状況!C11').selectOption('');
+  await role(page, 'とりまとめ部署');
+  const fukushi = (await check()).find((l) => l.dept === 'fukushi');
+  expect(fukushi.done).toBe(fukushi.required - 1);
+});

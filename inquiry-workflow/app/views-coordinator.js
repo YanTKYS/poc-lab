@@ -240,8 +240,12 @@ function progressHtml() {
   const st = S.state;
   if (!st.inquiry.opened) return '<p class="empty">まだ回答の受付を始めていません。「② 依頼」で受付を始めてください。</p>';
   const late = M.reminderText(st, answerUrl()).depts;
-  const rows = M.DEPTS.filter((d) => M.itemsOf(st, d.id).length).map((d) => {
-    const p = M.progress(st, d.id);
+  const depts = M.DEPTS.filter((d) => M.itemsOf(st, d.id).length);
+  const prog = Object.fromEntries(depts.map((d) => [d.id, M.progress(st, d.id)]));
+  // 入力済み（必須）の棒は、全課共通の原点0と上限（必須項目数の最大）で描く。全課0なら棒を出さず実数だけ示す
+  const scaleMax = Math.max(0, ...depts.map((d) => prog[d.id].required));
+  const rows = depts.map((d) => {
+    const p = prog[d.id];
     const open = M.openReturns(st, d.id).length;
     const stt = M.deptStatus(st, d.id);
     const added = M.additionalItems(st, d.id);
@@ -250,7 +254,7 @@ function progressHtml() {
         : stt === 'modified' ? `再提出待ち（提出後に修正した未提出の項目 ${M.unsentEdits(st, d.id).length}件。前回提出値を使用）` : '';
     return `<tr data-dept-row="${d.id}"><th scope="row">${esc(d.name)}${d.id === M.COORDINATOR ? '（自課）' : ''}</th><td data-label="状態">${deptBadge(st, d.id)}${waiting ? `<div class="muted">${esc(waiting)}</div>` : ''}</td>
       <td data-label="次に確認" data-testid="next-check">${nextCheckHtml(deptRelay(st, d.id).next, '提出済み・この課の次の作業なし')}</td>
-      <td class="num" data-label="入力済み（必須）">${p.done} / ${p.required}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
+      <td class="num lane-cell" data-label="入力済み（必須）">${p.done} / ${p.required}${laneBarHtml(p, scaleMax)}${p.optionalEmpty ? `<small>（任意の空欄 ${p.optionalEmpty}）</small>` : ''}</td>
       <td data-label="最終提出">${fmtTime(st.submitted[d.id])}</td>
       <td class="ops">${open ? `<button type="button" data-act="copy" data-copy="return" data-dept="${d.id}">差戻しの連絡文をコピー（${open}件）</button>` : ''}
         ${d.id === M.COORDINATOR && stt !== 'submitted' ? '<button type="button" data-act="goto-own">自課の回答を入力する</button>' : ''}</td></tr>`;
@@ -258,7 +262,7 @@ function progressHtml() {
   const un = M.unconfirmedItems(st).length;
   return `<section><h2>進捗</h2>
     ${un ? `<div class="alert warn" data-testid="progress-unconfirmed"><strong>担当未確認の項目が ${un}件 あります。</strong>どの課の回答・提出・集約の対象にもならず、確認用Excelにも書き込みません。${unconfirmedListHtml()}</div>` : ''}
-    <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>次に確認すること</th><th>入力済み（必須）</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="tbl" data-testid="progress"><thead><tr><th>課</th><th>状態</th><th>次に確認すること</th><th class="lane-head">入力済み（必須）${scaleMax ? `<span class="lane-axis" aria-hidden="true"><span>0</span><span>${scaleMax}件</span></span><small class="lane-axis-note">棒は件数。全課共通の目盛り</small>` : ''}</th><th>最終提出日時</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="btn-row">${late.length ? `<button type="button" data-act="copy" data-copy="reminder">催促文をコピー（未提出・追加回答待ち ${late.length}課：${esc(late.map((d) => d.name).join('・'))}）</button>` : '<span class="hint">催促対象の課はありません。</span>'}</div>
     ${changesHtml()}
     <p class="hint">催促文・差戻しの連絡文のコピーも<strong>デモ専用</strong>です（冒頭に「${esc(M.DEMO_HEADING)}」が付き、実際の連絡には使えません。別の端末とは共有されません）。提出されると、この表に自動で反映されます。</p>
@@ -267,6 +271,19 @@ function progressHtml() {
       <button type="button" data-act="sample-answers">回答例を入力して全課を提出済みにする</button></details>
   </section>
   <section><h2>回答の確認</h2>${reviewHtml()}</section>`;
+}
+
+/**
+ * 入力済み（必須）の棒（三村のハーレー）。目盛りは全課共通（0〜scaleMax件）で、同じ件数は同じ長さになる。
+ * 枠＝その課の必須項目数、塗り＝入力済み（該当なしを含む）。任意項目・担当未確認・差戻しは棒に載せない。
+ * 値は棒の前の「入力済み / 必須」の文字で読めるため、棒は装飾として読み上げない。
+ */
+function laneBarHtml(p, scaleMax) {
+  if (!scaleMax) return '';
+  if (!p.required) return '<small class="lane-none">必須項目なし（割合は算出不可）</small>';
+  const pct = (n) => `${(n / scaleMax) * 100}%`;
+  return `<span class="lane-track" aria-hidden="true"><span class="lane-req" style="width:${pct(p.required)}"><span class="lane-done" style="width:${(p.done / p.required) * 100}%"></span></span></span>
+    <small class="lane-scale">目盛り 0〜${scaleMax}件（全課共通）</small>`;
 }
 
 function historyHtml(key, dept) {
