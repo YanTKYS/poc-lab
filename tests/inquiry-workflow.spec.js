@@ -1211,6 +1211,15 @@ test('出力前確認：問12の確定欄へ移動して確定し、戻ると書
   await expect(page.locator('tr.nav-target')).toBeFocused();
   await page.getByTestId('back-to-output').click();
   await expect(page.getByTestId('plan-cautions-list').locator('li', { hasText: '取組状況 C5' })).toBeFocused();
+  await expect(page.getByTestId('back-note')).toContainText('取組状況 C5 は書き込みますが、注意が残っています');
+
+  // 任意で前回提出が空欄の項目（取組状況 D7）は、注意に載っても書き込まない。戻ったときの案内も原票維持と示す
+  const optional = page.getByTestId('plan-cautions-list').locator('li', { hasText: '取組状況 D7' });
+  await expect(optional).toContainText('前回提出が空欄のため原票を維持');
+  await optional.getByRole('button', { name: '回答を確認' }).click();
+  await page.getByTestId('back-to-output').click();
+  await expect(page.getByTestId('back-note')).toContainText('取組状況 D7 は原票を維持します（書き込みません）が、注意が残っています');
+  await expect(page.getByTestId('plan-rows').locator('tr', { hasText: '取組状況' }).filter({ has: page.locator('td', { hasText: /^D7$/ }) })).toHaveCount(0);
 });
 
 test('出力前確認：受付前は②依頼へ、担当未確認は①の該当セルへ移動し、担当を決めて戻っても未提出の残件は解消扱いにならない', async ({ page }) => {

@@ -462,7 +462,8 @@ function backNoteHtml(plan) {
   const written = plan.rows.some((r) => r.item.key === back.key);
   const counts = `いまの件数：書き込む ${plan.writes.length}件／書き込まない ${plan.pending.length}件／注意 ${plan.cautions.length}件。`;
   const msg = pending ? `<strong>${esc(pos)} はまだ書き込まない項目に残っています。</strong>理由：${esc(pending.why)}`
-    : caution ? `<strong>${esc(pos)} は書き込みますが、注意が残っています。</strong>${esc(caution.why)}`
+    // 再提出待ちの課の任意空欄は、注意に載るが書き込まない（原票を維持）。書き込むかどうかは rows で判断する
+    : caution ? `<strong>${esc(pos)} は${written ? '書き込みます' : '原票を維持します（書き込みません）'}が、注意が残っています。</strong>${esc(caution.why)}`
       : written ? `<strong>${esc(pos)} は解消し、書き込む項目になりました。</strong>`
         : `<strong>${esc(pos)} は一覧から外れました。</strong>`;
   return `<div class="alert ${pending || caution ? 'warn' : 'ok'}" role="status" data-testid="back-note">${msg}<br>${esc(counts)}</div>`;
