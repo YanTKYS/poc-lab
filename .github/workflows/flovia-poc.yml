@@ -24,8 +24,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -48,7 +50,7 @@ jobs:
           FLOVIA_MODE: ${{ inputs.mode || 'status-only' }}
       - name: Save sanitized evidence only
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: flovia-poc-${{ github.run_id }}-${{ github.run_attempt }}
           path: flovia/results/report.json
