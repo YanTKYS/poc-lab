@@ -8,7 +8,7 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const dist = path.join(root, 'dist');
 
 // 公開するPoCフォルダ。新しいPoCを追加したらここに追記する。
-const POCS = ['pele'];
+const POCS = ['pele', 'pdf-stamp'];
 
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 

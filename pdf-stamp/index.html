@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>収受印スタンプ作成（Acrobat Reader用） PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <main>
+    <p class="home"><a href="../">PoC Lab</a></p>
+    <h1>収受印スタンプ作成（Acrobat Reader用） PoC</h1>
+    <p>無償版 Acrobat Reader の「スタンプ」に追加できる、日付入り収受印のPDFを作ります。1つのPDFに「当日」と「日付指定」の2種類が入ります。</p>
+    <p class="note"><strong>検証用の試作です。</strong>このページで作るPDFは Reader 実機では未確認です。スタンプは電子署名ではありません。入力内容は保存も送信もされません。</p>
+    <noscript>JavaScript を有効にしてください。</noscript>
+
+    <div class="layout">
+      <form id="form">
+        <label for="department">所属名（16文字まで）</label>
+        <input id="department" type="text" value="総務課サンプル" maxlength="16" required autocomplete="off">
+        <label for="diameter">直径（mm、20〜50）</label>
+        <input id="diameter" type="number" value="30" min="20" max="50" step="1" required>
+        <label for="color">色</label>
+        <input id="color" type="color" value="#000000">
+        <label for="menu-lang">Reader のメニューに出る名前</label>
+        <select id="menu-lang" aria-describedby="menu-note">
+          <option value="ja">日本語（収受印（当日）など）</option>
+          <option value="en">英字（Receipt (Today) など）</option>
+        </select>
+        <p id="menu-note" class="hint">日本語でメニューに出ない・文字化けするときに、英字で試してください。印影は変わりません。</p>
+        <button type="submit">スタンプPDFを作成</button>
+        <p id="result" role="status"></p>
+      </form>
+      <figure>
+        <div class="paper">
+          <p aria-hidden="true">架空の通知文です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。</p>
+          <canvas id="preview" width="720" height="720" role="img" aria-label="収受印のプレビュー（本日の日付入り）"></canvas>
+        </div>
+        <figcaption>プレビュー（拡大表示）。<span id="size-note"></span></figcaption>
+      </figure>
+    </div>
+
+    <h2>Reader への追加</h2>
+    <ol>
+      <li>Acrobat Reader を終了する。</li>
+      <li>作成したPDFを <code>%AppData%\Adobe\Acrobat\DC\Stamps</code> に置く（環境によっては <code>%AppData%\Adobe\Reader\DC\Stamps</code>）。フォルダがなければ作る。</li>
+      <li>Reader を起動し、スタンプの一覧から「収受印（PoC）」（英字の場合は「Receipt Stamp PoC」）の中の印影を選んで押す。</li>
+    </ol>
+    <p>Reader の「カスタムスタンプを作成」からは登録しないでください。日付の自動入力が失われることがあります。</p>
+
+    <h2>押すとき</h2>
+    <ul>
+      <li><strong>収受印（当日）</strong>：端末の今日の日付が和暦で入ります。</li>
+      <li><strong>収受印（日付指定）</strong>：日付の入力を求めます。<code>8.4.1</code> の形（令和の年.月.日）で入れてください。キャンセルすると日付が <code>--.--.--</code> のまま置かれるので、そのスタンプは選んで削除してください。</li>
+    </ul>
+
+    <h2>使う前に</h2>
+    <ul>
+      <li>受け取った通知PDFの原本は、スタンプを押さずに別に保管してください。</li>
+      <li>電子署名付き・編集制限付きのPDFには、押せない、または署名の検証結果に影響することがあります。</li>
+      <li>文書取扱規程に合うかどうかは、運用する側で確認してください。</li>
+    </ul>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
