@@ -8,15 +8,30 @@ code { padding: 1px 4px; background: #e8ebf0; border-radius: 4px; overflow-wrap:
 .home { margin: 0 0 8px; font-size: .9rem; }
 .note { padding: 8px 12px; background: #fff4dc; border: 1px solid #e5cb91; border-radius: 6px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 24px; }
+@media (min-width: 721px) { figure { position: sticky; top: 16px; } }
 @media (max-width: 720px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+[hidden] { display: none !important; }
 form, figure { margin: 0; padding: 20px; background: #fff; border: 1px solid #d5dae1; border-radius: 8px; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.kind { margin-bottom: 16px; }
+legend, .label { margin: 0 0 4px; padding: 0; font-weight: bold; }
 label { display: block; margin: 16px 0 4px; font-weight: bold; }
 label:first-child { margin-top: 0; }
 input, select, button { font: inherit; min-height: 44px; border: 1px solid #767676; border-radius: 6px; background: #fff; color: inherit; }
 input, select { width: 100%; padding: 6px 10px; }
+.kind label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 20px 0 0; font-weight: normal; }
+.kind input { width: 20px; min-height: 20px; margin: 0; }
 input[type=color] { width: 80px; padding: 4px; }
 button { margin-top: 12px; padding: 8px 20px; background: #0b57d0; border-color: #0b57d0; color: #fff; font-weight: bold; cursor: pointer; }
-button:hover { background: #0842a0; }
+#items { margin: 0; padding: 0; list-style: none; }
+#items li { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; border-bottom: 1px solid #d5dae1; }
+#items input { flex: 1 1 100%; }
+#items select { flex: 1 1 90px; width: auto; }
+#items button, #add-item { padding: 6px 12px; background: #fff; border-color: #767676; color: inherit; font-weight: normal; }
+#items button { margin: 0; min-width: 44px; }
+#items button:hover:enabled, #add-item:hover:enabled { background: #eef1f5; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button[type=submit]:hover { background: #0842a0; }
 :focus-visible { outline: 3px solid #0b57d0; outline-offset: 2px; }
 .hint, figcaption { margin: 4px 0 0; color: #5b6470; font-size: .9rem; }
 #result { margin: 12px 0 0; min-height: 1.7em; overflow-wrap: anywhere; }
