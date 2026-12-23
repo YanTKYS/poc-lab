@@ -3,41 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>収受印スタンプ作成（Acrobat Reader用） PoC</title>
+  <title>PDFスタンプ作成（Acrobat Reader用） PoC</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-ready="false">
   <main>
     <p class="home"><a href="../">PoC Lab</a></p>
-    <h1>収受印スタンプ作成（Acrobat Reader用） PoC</h1>
-    <p>無償版 Acrobat Reader の「スタンプ」に追加できる、日付入り収受印のPDFを作ります。1つのPDFに「当日」と「日付指定」の2種類が入ります。</p>
-    <p class="note"><strong>検証用の試作です。</strong>このページで作るPDFは Reader 実機では未確認です。スタンプは電子署名ではありません。入力内容は保存も送信もされません。</p>
+    <h1>PDFスタンプ作成（Acrobat Reader用） PoC</h1>
+    <p>無償版 Acrobat Reader の「スタンプ」に追加できる、収受印と回覧印のPDFを作ります。収受印のPDFには「当日」と「日付指定」の2種類が入ります。</p>
+    <p class="note"><strong>検証用の試作です。</strong>このページで作るPDFは Reader 実機では未確認です。スタンプは見た目だけの印で、電子署名・本人認証・回覧管理の機能はありません。入力内容は保存も送信もされません。</p>
     <noscript>JavaScript を有効にしてください。</noscript>
 
     <div class="layout">
       <form id="form">
-        <label for="department">所属名（16文字まで）</label>
-        <input id="department" type="text" value="総務課サンプル" maxlength="16" required autocomplete="off">
-        <label for="diameter">直径（mm、20〜50）</label>
-        <input id="diameter" type="number" value="30" min="20" max="50" step="1" required>
+        <fieldset class="kind">
+          <legend>印の種類</legend>
+          <label><input type="radio" name="kind" value="receipt" checked> 収受印</label>
+          <label><input type="radio" name="kind" value="circulation"> 回覧印</label>
+        </fieldset>
+        <fieldset id="receipt-fields">
+          <label for="department">所属名（16文字まで）</label>
+          <input id="department" type="text" value="総務課サンプル" maxlength="16" required autocomplete="off">
+          <label for="diameter">直径（mm、20〜50）</label>
+          <input id="diameter" type="number" value="30" min="20" max="50" step="1" required>
+        </fieldset>
+        <fieldset id="circulation-fields" hidden disabled>
+          <p id="items-label" class="label">役職名と押印欄の幅（左から順）</p>
+          <ol id="items" aria-labelledby="items-label"></ol>
+          <button type="button" id="add-item">項目を追加</button>
+          <p class="hint">マス分を増やすと、押印欄が広くなります。区切り線は入りません。</p>
+          <label for="height">高さ（mm、10〜50）</label>
+          <input id="height" type="number" value="22" min="10" max="50" step="0.5" required>
+          <label for="slot-width">押印欄1マス分の幅（mm、8〜40）</label>
+          <input id="slot-width" type="number" value="20" min="8" max="40" step="0.5" required>
+          <label for="title-width">役職名欄の幅（mm、4〜15）</label>
+          <input id="title-width" type="number" value="6" min="4" max="15" step="0.5" required>
+        </fieldset>
         <label for="color">色</label>
         <input id="color" type="color" value="#000000">
         <label for="menu-lang">Reader のメニューに出る名前</label>
         <select id="menu-lang" aria-describedby="menu-note">
-          <option value="ja">日本語（収受印（当日）など）</option>
-          <option value="en">英字（Receipt (Today) など）</option>
+          <option value="ja">日本語（収受印（当日）、回覧印など）</option>
+          <option value="en">英字（Receipt (Today)、Circulation など）</option>
         </select>
         <p id="menu-note" class="hint">日本語でメニューに出ない・文字化けするときに、英字で試してください。印影は変わりません。</p>
         <button type="submit">スタンプPDFを作成</button>
         <p id="result" role="status"></p>
       </form>
       <figure>
-        <div class="paper">
+        <div class="paper" id="paper">
           <p aria-hidden="true">架空の通知文です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。印影の背景が透けて、下の文字が見えることを確かめるための見本です。</p>
           <canvas id="preview" width="720" height="720" role="img" aria-label="収受印のプレビュー（本日の日付入り）"></canvas>
         </div>
-        <figcaption>プレビュー（拡大表示）。<span id="size-note"></span></figcaption>
+        <figcaption>プレビュー（実寸ではありません）。<span id="size-note"></span></figcaption>
       </figure>
     </div>
 
@@ -45,14 +64,16 @@
     <ol>
       <li>Acrobat Reader を終了する。</li>
       <li>作成したPDFを <code>%AppData%\Adobe\Acrobat\DC\Stamps</code> に置く（環境によっては <code>%AppData%\Adobe\Reader\DC\Stamps</code>）。フォルダがなければ作る。</li>
-      <li>Reader を起動し、スタンプの一覧から「収受印（PoC）」（英字の場合は「Receipt Stamp PoC」）の中の印影を選んで押す。</li>
+      <li>Reader を起動し、スタンプの一覧から「収受印（PoC）」または「回覧印（PoC）」（英字の場合は「Receipt Stamp PoC」「Circulation Stamp PoC」）の中の印影を選んで押す。</li>
     </ol>
+    <p>収受印と回覧印は別々のPDFです。両方使うときは、両方を同じフォルダに置きます。</p>
     <p>Reader の「カスタムスタンプを作成」からは登録しないでください。日付の自動入力が失われることがあります。</p>
 
     <h2>押すとき</h2>
     <ul>
       <li><strong>収受印（当日）</strong>：端末の今日の日付が和暦で入ります。</li>
       <li><strong>収受印（日付指定）</strong>：日付の入力を求めます。<code>8.4.1</code> の形（令和の年.月.日）で入れてください。キャンセルすると日付が <code>--.--.--</code> のまま置かれるので、そのスタンプは選んで削除してください。</li>
+      <li><strong>回覧印</strong>：空の押印欄が付きます。日付や名前の入力は求めません。</li>
     </ul>
 
     <h2>使う前に</h2>

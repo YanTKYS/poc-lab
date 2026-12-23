@@ -1,10 +1,14 @@
 import {
   BAND_LINES, BASE_PAGE, CENTER, DATE_RECT, DATE_SIZE, INNER_ARCS, LINE, R_INNER, R_OUTER,
 } from './geometry.js';
-import { buildStampPdf } from './stamp-pdf.js';
+import {
+  MAX_ITEMS, MAX_SLOTS, MAX_WIDTH_MM, MIN_TEXT_MM, circulationLayout, defaultItems, drawCirculation, drawTitles,
+} from './circulation.js';
+import { buildCirculationPdf, buildStampPdf } from './stamp-pdf.js';
 
 const FONT = '"BIZ UDMincho", "Yu Mincho", "MS Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Sans CJK JP", serif';
 const MASK_SIZE = 1440; // 直径30mmのとき約1150dpi（8の倍数にして行の端数をなくす）
+const CIRCULATION_PX_PER_MM = 600 / 25.4;
 
 const $ = (id) => document.getElementById(id);
 const form = $('form');
@@ -45,18 +49,34 @@ function drawLabels(ctx, department) {
   });
 }
 
+// canvas に描いた部分を1bitにする。幅は8の倍数であること
+function toMask(canvas) {
+  const { width, height } = canvas;
+  const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+  const bits = new Uint8Array((width * height) / 8);
+  for (let i = 0; i < width * height; i++) {
+    if (data[i * 4 + 3] >= 128) bits[i >> 3] |= 0x80 >> (i & 7);
+  }
+  return { width, height, bits };
+}
+
 function renderMask(department) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = MASK_SIZE;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.scale(MASK_SIZE / BASE_PAGE, MASK_SIZE / BASE_PAGE);
   drawLabels(ctx, department);
-  const { data } = ctx.getImageData(0, 0, MASK_SIZE, MASK_SIZE);
-  const bits = new Uint8Array((MASK_SIZE * MASK_SIZE) / 8);
-  for (let i = 0; i < MASK_SIZE * MASK_SIZE; i++) {
-    if (data[i * 4 + 3] >= 128) bits[i >> 3] |= 0x80 >> (i & 7);
-  }
-  return { size: MASK_SIZE, bits };
+  return toMask(canvas);
+}
+
+function renderCirculationMask(layout) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil((layout.widthMm * CIRCULATION_PX_PER_MM) / 8) * 8;
+  canvas.height = Math.round(layout.heightMm * CIRCULATION_PX_PER_MM);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.scale(canvas.width / layout.widthMm, canvas.height / layout.heightMm);
+  drawTitles(ctx, layout);
+  return toMask(canvas);
 }
 
 function todayText() {
@@ -64,11 +84,20 @@ function todayText() {
   return `${d.getFullYear() - 2018}.${d.getMonth() + 1}.${d.getDate()}`;
 }
 
-function drawPreview({ department, color }) {
+// 表示する印影に合わせて、プレビューの大きさ（canvasの画素数と、画面での最大幅）を変える
+function resizePreview(width, height, maxWidth, label) {
   const canvas = $('preview');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.setAttribute('aria-label', label);
+  $('paper').style.aspectRatio = `${width} / ${height}`;
+  $('paper').style.maxWidth = `${maxWidth}px`;
+  return canvas;
+}
+
+function drawPreview({ department, color }) {
+  const canvas = resizePreview(720, 720, 360, '収受印のプレビュー（本日の日付入り）');
   const ctx = canvas.getContext('2d');
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.scale(canvas.width / BASE_PAGE, canvas.height / BASE_PAGE);
   ctx.strokeStyle = ctx.fillStyle = color;
   ctx.lineWidth = LINE;
@@ -82,6 +111,64 @@ function drawPreview({ department, color }) {
   ctx.fillText(todayText(), CENTER, BASE_PAGE - (DATE_RECT[1] + DATE_RECT[3]) / 2 + DATE_SIZE * 0.36);
 }
 
+function drawCirculationPreview(layout, color) {
+  const scale = 1600 / layout.widthMm;
+  const canvas = resizePreview(1600, Math.round(layout.heightMm * scale), layout.widthMm * 6, '回覧印のプレビュー');
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = ctx.fillStyle = color;
+  return drawCirculation(ctx, layout);
+}
+
+const items = defaultItems();
+const isCirculation = () => form.elements.kind.value === 'circulation';
+
+function renderItems() {
+  const button = (action, text, label, index, disabled) => {
+    const b = document.createElement('button');
+    Object.assign(b, { type: 'button', textContent: text, disabled, ariaLabel: `${index + 1}番目の項目を${label}` });
+    Object.assign(b.dataset, { action, index });
+    return b;
+  };
+  $('items').replaceChildren(...items.map((item, i) => {
+    const li = document.createElement('li');
+    const title = document.createElement('input');
+    Object.assign(title, { type: 'text', value: item.title, ariaLabel: `${i + 1}番目の役職名` });
+    title.dataset.title = i;
+    const slots = document.createElement('select');
+    slots.ariaLabel = `${i + 1}番目の押印欄の幅`;
+    slots.dataset.slots = i;
+    for (let n = 1; n <= MAX_SLOTS; n++) slots.add(new Option(`${n}マス分`, n));
+    slots.value = item.slots;
+    li.append(
+      title, slots,
+      button('up', '↑', '上へ', i, i === 0),
+      button('down', '↓', '下へ', i, i === items.length - 1),
+      button('remove', '削除', '削除', i, items.length === 1),
+    );
+    return li;
+  }));
+  $('add-item').disabled = items.length >= MAX_ITEMS;
+}
+
+function changeItems(action, index) {
+  let focus = index;
+  if (action === 'add') {
+    focus = items.push({ title: '', slots: 1 }) - 1;
+  } else if (action === 'remove') {
+    items.splice(index, 1);
+    focus = Math.min(index, items.length - 1);
+  } else {
+    focus = index + (action === 'up' ? -1 : 1);
+    items.splice(focus, 0, ...items.splice(index, 1));
+  }
+  renderItems();
+  refresh();
+  // 一覧を作り直すとフォーカスが失われるため、続けて操作できる位置へ戻す
+  const same = $('items').querySelector(`[data-action="${action}"][data-index="${focus}"]:enabled`);
+  (same ?? $('items').querySelector(`[data-title="${focus}"]`)).focus();
+}
+
 const readSettings = () => ({
   department: $('department').value.trim(),
   diameterMm: Number($('diameter').value),
@@ -89,21 +176,79 @@ const readSettings = () => ({
   menuLang: $('menu-lang').value,
 });
 
-function refresh() {
-  // 前の設定で作ったPDFの案内を残さない
-  $('result').textContent = '';
+const readCirculation = () => ({
+  items: items.map((item) => ({ title: item.title.trim(), slots: item.slots })),
+  heightMm: Number($('height').value),
+  slotWidthMm: Number($('slot-width').value),
+  titleWidthMm: Number($('title-width').value),
+  color: $('color').value,
+  menuLang: $('menu-lang').value,
+});
+
+function refreshReceipt() {
   $('department').setCustomValidity($('department').value.trim() ? '' : '所属名を入力してください');
   const settings = readSettings();
   drawPreview(settings);
   $('size-note').textContent = $('diameter').validity.valid ? `実寸の直径は約${settings.diameterMm}mmです。` : '';
 }
 
-form.addEventListener('input', refresh);
+function refreshCirculation() {
+  $('slot-width').setCustomValidity('');
+  const settings = readCirculation();
+  const layout = circulationLayout(settings);
+  const width = Math.round(layout.widthMm * 10) / 10;
+  if (!['height', 'slot-width', 'title-width'].every((id) => $(id).validity.valid)) {
+    // 寸法が正しくない間は、前の設定の印影を残さない
+    resizePreview(720, 160, 360, '回覧印のプレビュー（寸法が正しくないため表示できません）');
+    $('size-note').textContent = '寸法を、欄に示した範囲で入力してください。';
+    return;
+  }
+  const minText = drawCirculationPreview(layout, settings.color);
+  let note = `全体の寸法は ${width} × ${layout.heightMm} mm です。`;
+  if (width > MAX_WIDTH_MM) {
+    const message = `全体の幅が${MAX_WIDTH_MM}mmを超えています。項目数や幅を減らしてください。`;
+    $('slot-width').setCustomValidity(message);
+    note += message;
+  } else if (minText < MIN_TEXT_MM) {
+    note += '文字が小さくなっています。印刷して読めるか確認してください。';
+  }
+  $('size-note').textContent = note;
+}
+
+function refresh() {
+  // 前の設定で作ったPDFの案内を残さない
+  $('result').textContent = '';
+  // 選んでいない種類の欄は、入力の検証からも外す
+  for (const [id, off] of [['receipt-fields', isCirculation()], ['circulation-fields', !isCirculation()]]) {
+    $(id).hidden = $(id).disabled = off;
+  }
+  if (isCirculation()) refreshCirculation();
+  else refreshReceipt();
+}
+
+form.addEventListener('input', ({ target }) => {
+  if (target.dataset.title) items[target.dataset.title].title = target.value;
+  if (target.dataset.slots) items[target.dataset.slots].slots = Number(target.value);
+  refresh();
+});
+$('items').addEventListener('click', ({ target }) => {
+  if (target.dataset.action) changeItems(target.dataset.action, Number(target.dataset.index));
+});
+$('add-item').addEventListener('click', () => changeItems('add'));
+
+async function build() {
+  if (isCirculation()) {
+    const settings = readCirculation();
+    return buildCirculationPdf(settings, renderCirculationMask(circulationLayout(settings)));
+  }
+  const settings = readSettings();
+  return buildStampPdf(settings, renderMask(settings.department));
+}
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const settings = readSettings();
-    const { bytes, fileName } = await buildStampPdf(settings, renderMask(settings.department));
+    const { bytes, fileName } = await build();
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     const a = document.createElement('a');
     a.href = url;
@@ -116,5 +261,6 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
+renderItems();
 refresh();
 document.body.dataset.ready = 'true';
