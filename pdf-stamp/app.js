@@ -13,12 +13,16 @@ const CIRCULATION_PX_PER_MM = 600 / 25.4;
 const $ = (id) => document.getElementById(id);
 const form = $('form');
 const ring = (R_OUTER + R_INNER) / 2;
+const RING_SIZE = 11; // 外周の文字の大きさの上限（円の線との間に約2ptの余白が残る）
+const MIN_STRETCH = 0.65;
 
-// 文字は端末のフォントで描く。(cx, cy) に中心を置き、angle だけ回す（canvasの座標、時計回り）
-function drawText(ctx, text, cx, cy, size, angle = 0) {
+// 文字は端末のフォントで描く。(cx, cy) に中心を置き、angle だけ回す（canvasの座標、時計回り）。
+// stretch を1未満にすると、高さはそのままで幅だけ詰める（長体）
+function drawText(ctx, text, cx, cy, size, angle = 0, stretch = 1) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
+  ctx.scale(stretch, 1);
   ctx.font = `bold ${size}px ${FONT}`;
   ctx.textAlign = 'center';
   // 日本語の字面の中央が原点に来るよう、ベースラインを下げる
@@ -28,23 +32,26 @@ function drawText(ctx, text, cx, cy, size, angle = 0) {
 
 // 90×90 の座標（canvasなので上が0）に、印影の文字だけを描く
 function drawLabels(ctx, department) {
-  drawText(ctx, '収', CENTER, CENTER - 19.5, 15);
-  drawText(ctx, '受', CENTER, CENTER + 19.5, 15);
-  for (const [c, deg] of [['第', -40], ['号', 40]]) {
+  drawText(ctx, '収', CENTER, CENTER - 17.8, 12.5);
+  drawText(ctx, '受', CENTER, CENTER + 17.8, 12.5);
+  for (const [c, deg] of [['第', -50], ['号', 50]]) {
     const t = (deg * Math.PI) / 180;
-    drawText(ctx, c, CENTER + ring * Math.sin(t), CENTER - ring * Math.cos(t), 8.5, t);
+    drawText(ctx, c, CENTER + ring * Math.sin(t), CENTER - ring * Math.cos(t), RING_SIZE, t);
   }
-  // 所属名は下側の弧に沿って左から右へ並べる。長いときは弧（約130度）に収まるまで小さくする
+  // 所属名は下側の弧に沿って左から右へ並べる。弧（約130度）に収まらないときは、
+  // まず文字の幅を MIN_STRETCH まで詰め、それでも収まらなければ小さくする
   const chars = Array.from(department);
   ctx.font = `bold 100px ${FONT}`;
-  const widths = chars.map((c) => ctx.measureText(c).width / 100 + 0.12);
+  const widths = chars.map((c) => ctx.measureText(c).width / 100 + 0.14);
   const total = widths.reduce((s, w) => s + w, 0);
-  const size = Math.min(8.5, (ring * 130 * Math.PI) / 180 / total);
-  let t = (total * size) / 2 / ring;
+  const fit = (ring * 130 * Math.PI) / 180 / total; // 幅を詰めずに収まる大きさ
+  const size = Math.min(RING_SIZE, fit / MIN_STRETCH);
+  const stretch = Math.min(1, fit / size);
+  let t = (total * size * stretch) / 2 / ring;
   chars.forEach((c, i) => {
-    const half = (widths[i] * size) / 2 / ring;
+    const half = (widths[i] * size * stretch) / 2 / ring;
     t -= half;
-    drawText(ctx, c, CENTER - ring * Math.sin(t), CENTER + ring * Math.cos(t), size, t);
+    drawText(ctx, c, CENTER - ring * Math.sin(t), CENTER + ring * Math.cos(t), size, t, stretch);
     t -= half;
   });
 }
