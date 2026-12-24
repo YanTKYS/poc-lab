@@ -12,7 +12,7 @@
     <p class="home"><a href="../">PoC Lab</a></p>
     <h1>PDFスタンプ作成（Acrobat Reader用） PoC</h1>
     <p>無償版 Acrobat Reader の「スタンプ」に追加できる、収受印と回覧印のPDFを作ります。収受印のPDFには「当日」と「日付指定」の2種類が入ります。</p>
-    <p class="note"><strong>検証用の試作です。</strong>このページで作るPDFは Reader 実機では未確認です。スタンプは見た目だけの印で、電子署名・本人認証・回覧管理の機能はありません。入力内容は保存も送信もされません。</p>
+    <p class="note"><strong>検証用の試作です。</strong>日付指定・保存後の表示・印刷などは、Reader 実機での確認が済んでいません。スタンプは見た目だけの印で、電子署名・本人認証・回覧管理の機能はありません。入力内容は保存も送信もされません。</p>
     <noscript>JavaScript を有効にしてください。</noscript>
 
     <div class="layout">
@@ -34,11 +34,11 @@
           <button type="button" id="add-item">項目を追加</button>
           <p class="hint">マス分を増やすと、押印欄が広くなります。区切り線は入りません。</p>
           <label for="height">高さ（mm、10〜50）</label>
-          <input id="height" type="number" value="22" min="10" max="50" step="0.5" required>
+          <input id="height" type="number" value="15" min="10" max="50" step="0.5" required>
           <label for="slot-width">押印欄1マス分の幅（mm、8〜40）</label>
-          <input id="slot-width" type="number" value="20" min="8" max="40" step="0.5" required>
+          <input id="slot-width" type="number" value="15" min="8" max="40" step="0.5" required>
           <label for="title-width">役職名欄の幅（mm、4〜15）</label>
-          <input id="title-width" type="number" value="6" min="4" max="15" step="0.5" required>
+          <input id="title-width" type="number" value="5" min="4" max="15" step="0.5" required>
         </fieldset>
         <label for="color">色</label>
         <input id="color" type="color" value="#000000">
@@ -63,7 +63,7 @@
     <h2>Reader への追加</h2>
     <ol>
       <li>Acrobat Reader を終了する。</li>
-      <li>作成したPDFを <code>%AppData%\Adobe\Acrobat\DC\Stamps</code> に置く（環境によっては <code>%AppData%\Adobe\Reader\DC\Stamps</code>）。フォルダがなければ作る。</li>
+      <li>作成したPDFを <code>%AppData%\Adobe\Acrobat\DC\Stamps</code> に置く（環境によっては <code>%AppData%\Adobe\Reader\DC\Stamps</code>）。フォルダがなければ作る。以前に作ったスタンプPDFがあれば、先に削除する。</li>
       <li>Reader を起動し、スタンプの一覧から「収受印（PoC）」または「回覧印（PoC）」（英字の場合は「Receipt Stamp PoC」「Circulation Stamp PoC」）の中の印影を選んで押す。</li>
     </ol>
     <p>収受印と回覧印は別々のPDFです。両方使うときは、両方を同じフォルダに置きます。</p>

@@ -2,6 +2,7 @@
 // Acrobat Reader での表示・押印は自動テストの対象外（pdf-stamp/README.md の確認手順を参照）。
 import { test as base, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { LINE, R_INNER, R_OUTER } from '../pdf-stamp/geometry.js';
 import vm from 'node:vm';
 import { inflateSync } from 'node:zlib';
 
@@ -56,6 +57,36 @@ test('初期値で、v0.2と同じ構造のPDFを生成する', async ({ page })
   expect(offsets).toHaveLength(12);
   offsets.forEach((o, i) => expect(pdf.slice(o).startsWith(`${i + 1} 0 obj`)).toBe(true));
   await page.screenshot({ path: 'test-results/pdf-stamp.png', fullPage: true });
+});
+
+test('収受印の印影は、直径30mm・内円の半径10mm以内で、文字が線に重ならない', async ({ page }) => {
+  const mm = (pt) => (pt * 25.4) / 72;
+  expect(mm(R_OUTER + LINE / 2) * 2).toBeCloseTo(30, 5);
+  expect(mm(R_INNER + LINE / 2)).toBeLessThanOrEqual(10);
+
+  for (const department of ['総務課', '総務課サンプル', '架空市役所総務部企画情報政策課長']) {
+    await page.getByLabel('所属名').fill(department);
+    const { pdf } = await generate(page);
+    // 文字の画像（7番のオブジェクト）で、塗られた画素の中心からの位置を調べる
+    const m = /7 0 obj\n<<[^>]*\/Width (\d+)[^>]*\/Length (\d+) >>\nstream\n/.exec(pdf);
+    const start = m.index + m[0].length;
+    const bits = inflateSync(Buffer.from(pdf.slice(start, start + Number(m[2])), 'latin1'));
+    const size = Number(m[1]);
+    let touching = 0;
+    let painted = 0;
+    for (let i = 0; i < size * size; i++) {
+      if (!(bits[i >> 3] & (0x80 >> (i & 7)))) continue;
+      painted++;
+      const x = ((i % size) + 0.5) * (90 / size) - 45;
+      const y = (Math.floor(i / size) + 0.5) * (90 / size) - 45;
+      const r = Math.hypot(x, y);
+      // 線の幅に加えて0.3ptの余白を求める。日付帯（中央の±10pt）にも入らない
+      const near = (d) => Math.abs(d) < LINE / 2 + 0.3;
+      if (r > R_OUTER - LINE / 2 - 0.3 || near(r - R_INNER) || Math.abs(y) < 10 + LINE / 2 + 0.3) touching++;
+    }
+    expect(painted).toBeGreaterThan(0);
+    expect(touching, department).toBe(0);
+  }
 });
 
 test('所属名・直径・色・メニュー名を変えて生成できる', async ({ page }) => {
@@ -115,20 +146,20 @@ const content = (pdf) => {
 };
 const verticalLines = (pdf) => [...content(pdf).matchAll(/^([\d.]+) [\d.]+ m \1 [\d.]+ l S$/gm)].map((m) => Math.round((m[1] * 25.4) / 72 * 10) / 10);
 
-test('回覧印：初期設定で、98×22mmの静的な1ページPDFを生成する', async ({ page }) => {
+test('回覧印：初期設定で、75×15mmの静的な1ページPDFを生成する', async ({ page }) => {
   const receipt = await generate(page);
   await chooseCirculation(page);
-  await expect(page.getByText('全体の寸法は 98 × 22 mm です。')).toBeVisible();
+  await expect(page.getByText('全体の寸法は 75 × 15 mm です。')).toBeVisible();
   const { name, pdf } = await generate(page);
   const id = /^poc-circulation-stamp-([0-9A-F]{8})\.pdf$/.exec(name)[1];
   expect(name).not.toBe(receipt.name);
   expect(pdf).toContain(`/Title ${utf16('回覧印（PoC）')}`);
   expect(pdf).toContain(`/Names << /Pages << /Names [${utf16(`#PocCirculation${id}=回覧印`)} 4 0 R] >> >>`);
   expect(pdf).toContain('/Kids [4 0 R] /Count 1');
-  expect(pdf).toContain('/MediaBox [0 0 277.795 62.362]');
+  expect(pdf).toContain('/MediaBox [0 0 212.598 42.52]');
   expect(pdf).not.toMatch(/JavaScript|AcroForm|Annots/);
-  // 役職名欄と押印欄の境目だけに線があり、2マス分の係員の欄（58〜98mm）の中に区切り線はない
-  expect(verticalLines(pdf)).toEqual([6, 26, 32, 52, 58]);
+  // 役職名欄と押印欄の境目だけに線があり、2マス分の係員の欄（45〜75mm）の中に区切り線はない
+  expect(verticalLines(pdf)).toEqual([5, 20, 25, 40, 45]);
   // 塗りつぶしの命令がなく、文字の画像も塗る部分以外は透明（ImageMask）
   expect(content(pdf)).not.toMatch(/\b(f|F|B|b)\*?$/m);
   expect(pdf).toContain('/ImageMask true');
@@ -149,8 +180,8 @@ test('回覧印：役職名・幅・順序・寸法を変えられ、範囲外�
   const size = page.locator('#size-note');
 
   await page.getByLabel('3番目の押印欄の幅').selectOption('3');
-  await expect(size).toContainText('118 × 22 mm');
-  expect(verticalLines((await generate(page)).pdf)).toEqual([6, 26, 32, 52, 58]);
+  await expect(size).toContainText('90 × 15 mm');
+  expect(verticalLines((await generate(page)).pdf)).toEqual([5, 20, 25, 40, 45]);
 
   await page.getByRole('button', { name: '項目を追加' }).click();
   await expect(page.getByLabel('4番目の役職名')).toBeFocused();
@@ -158,13 +189,13 @@ test('回覧印：役職名・幅・順序・寸法を変えられ、範囲外�
   for (const n of [4, 3, 2]) await page.getByRole('button', { name: `${n}番目の項目を上へ` }).click();
   await page.getByRole('button', { name: '3番目の項目を削除' }).click();
   expect(await titles()).toEqual(['市長', '参事・課長', '係員']);
-  await expect(size).toContainText('118 × 22 mm');
+  await expect(size).toContainText('90 × 15 mm');
   // 幅は項目と一緒に移動する（3マス分の係員が最後のまま）
-  expect(verticalLines((await generate(page)).pdf)).toEqual([6, 26, 32, 52, 58]);
+  expect(verticalLines((await generate(page)).pdf)).toEqual([5, 20, 25, 40, 45]);
 
   await page.getByLabel('役職名欄の幅').fill('8');
   await page.getByLabel('高さ').fill('25');
-  await expect(size).toContainText('124 × 25 mm');
+  await expect(size).toContainText('99 × 25 mm');
 
   // 長い役職名は省略せず小さくし、小さくなりすぎたら知らせる
   await page.getByLabel('1番目の役職名').fill('架空市役所総務部企画情報政策課長補佐兼情報化推進担当主幹架空市役所総務部企画情報政策課長補佐');

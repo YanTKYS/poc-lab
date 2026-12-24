@@ -6,7 +6,8 @@ export const CENTER = 45;
 export const LINE = 1.2;
 // 外側の円は、線の外縁がちょうど直径30mm（85.04pt）になる半径
 export const R_OUTER = (BASE_MM * 72) / 25.4 / 2 - LINE / 2;
-export const R_INNER = 30;
+// 内側の円は、線の外縁までが半径約9.4mm（実物の採寸に合わせて10mm以内）。外周に文字を置く幅を約5.2mm確保する
+export const R_INNER = 26;
 // 日付欄は、実機で成功した v0.2 と同じ位置・文字サイズ
 export const DATE_RECT = [9, 35, 81, 55];
 export const DATE_SIZE = 16;

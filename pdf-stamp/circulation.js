@@ -1,5 +1,6 @@
 // 回覧印の寸法と縦書きの描画（単位は mm、原点は左上）。
 // 様式は benri の「PDF簡易操作」→「検収・回覧」（benri PR #220 の StampDesign）に合わせている。
+// 高さと幅の初期値（index.html）だけは、実物の採寸に合わせて benri と変えている。
 export const MAX_ITEMS = 12;
 export const MAX_SLOTS = 5;
 export const MAX_WIDTH_MM = 420; // A3の長辺
