@@ -14,7 +14,7 @@ export function tags(p, e) {
 function row(p, view, e, o) {
   const r = e.rec;
   const v = r[view.axis];
-  const parts = contentParts(p, e, view).map((x) => `<div class="t-${x.kind}">${esc(x.text)}</div>`).join('');
+  const parts = contentParts(p, e, view, o.shown).map((x) => `<div class="t-${x.kind}">${esc(x.text)}</div>`).join('');
   const cls = [r.importance === 'high' && 'high', e.cancelled && 'cancelled', o.current === e.id && 'current'].filter(Boolean).join(' ');
   return `<tr data-id="${e.id}"${cls ? ` class="${cls}"` : ''}>`
     + (o.check ? `<td class="c-check"><input type="checkbox" data-pick="${e.id}" aria-label="${e.id}を選ぶ"${o.picked.has(e.id) ? ' checked' : ''}></td>` : '')
@@ -24,7 +24,7 @@ function row(p, view, e, o) {
     + (o.withCase ? `<td>${esc(display(p, 'caseId', r.caseId))}</td>` : '')
     + `<td>${esc(r.status)}${r.verify ? `<div class="t-sub">${esc(display(p, 'verify', r.verify))}</div>` : ''}</td></tr>`;
 }
-/** 記録の表。日付が変わるところに見出しの行を入れる。 */
+/** 記録の表。日付が変わるところに見出しの行を入れる。o.shown: 表示範囲のID */
 export function recordTable(p, view, rows, o) {
   const n = 5 + (o.check ? 1 : 0) + (o.withCase ? 1 : 0);
   let day = null;

@@ -87,6 +87,8 @@ export function basisLines(project, view, sel, at) {
     `${sel.rows.length}件を表示（全${sel.total}件、除外${sel.excluded}件）　出力：${formatTime(at)}`,
   ];
 }
+/** 出力に載せる事案。絞り込んだときは、表示範囲に記録がある事案だけにする。 */
+export const casesInScope = (project, sel) => (sel.excluded ? project.cases.filter((c) => sel.rows.some((e) => e.rec.caseId === c.id)) : project.cases);
 /** 事案ごとにまとめる。最後が未分類。 */
 export function groupByCase(project, rows) {
   const groups = project.cases.map((c) => ({ case: c, rows: rows.filter((e) => e.rec.caseId === c.id) })).filter((g) => g.rows.length);

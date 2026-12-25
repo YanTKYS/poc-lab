@@ -123,6 +123,7 @@ function renderPicked() {
   $('#pk-clear').onclick = () => { state.picked = new Set(); render({ pane: false }); };
 }
 
+const shownIds = (sel) => new Set(sel.rows.map((e) => e.id));
 function renderView() {
   const { p, view, sel, tab } = state;
   const v = $('#view');
@@ -135,7 +136,7 @@ function renderView() {
     return;
   }
   if (!sel.rows.length) { v.innerHTML = '<div class="empty"><p>条件に合う記録がありません。</p></div>'; return; }
-  const o = { check: !present, picked: state.picked, current: state.current, withCase: true };
+  const o = { check: !present, picked: state.picked, current: state.current, withCase: true, shown: shownIds(sel) };
   if (tab === 'list') v.innerHTML = recordTable(p, view, sel.rows, o);
   else if (tab === 'cases') v.innerHTML = caseTables(p, view, sel.rows, o);
   else renderDiagram(v);
@@ -232,7 +233,7 @@ function choose(id, scroll = false) {
 function showFull(id) {
   const e = entryOf(state.p, id);
   const view = { ...state.view, before: true };
-  openDialog(`<div style="--fs:${Math.max(1, state.zoom)}">${recordTable(state.p, view, [e], { check: false, picked: new Set(), withCase: true })}</div><div class="actions"><button type="button" class="main" data-close>閉じる</button></div>`, { wide: true });
+  openDialog(`<div style="--fs:${Math.max(1, state.zoom)}">${recordTable(state.p, view, [e], { check: false, picked: new Set(), withCase: true, shown: shownIds(state.sel) })}</div><div class="actions"><button type="button" class="main" data-close>閉じる</button></div>`, { wide: true });
 }
 
 // ---- 追加の欄 ----
@@ -414,7 +415,7 @@ async function output({ kind, paper }, { at, sel, lines, pages: d }) {
     const [size, orient] = paper.split('-');
     const isDiagram = kind === 'print-diagram';
     const [w, h] = PAPERS[paper];
-    const o = { check: false, picked: new Set(), withCase: true };
+    const o = { check: false, picked: new Set(), withCase: true, shown: shownIds(sel) };
     const body = isDiagram ? d.pages.map((g) => toSvg(g)).join('') : `<h1>${esc(title())}　${kind === 'print-cases' ? '事案別の経過' : '時系列一覧'}</h1><div class="basis">${lines.map((t) => `<p>${esc(t)}</p>`).join('')}</div>${kind === 'print-cases' ? caseTables(p, view, sel.rows, o) : recordTable(p, view, sel.rows, o)}`;
     const page = isDiagram ? 'margin:0' : `margin:12mm 10mm 14mm;@bottom-center{content:counter(page) " / " counter(pages);font-size:9px}`;
     // 端数で白紙のページが増えないよう、図の高さを紙よりわずかに小さくする

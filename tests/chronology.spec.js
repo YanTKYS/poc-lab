@@ -8,6 +8,7 @@ import * as M from '../chronology/src/model.js';
 import * as Q from '../chronology/src/query.js';
 import * as I from '../chronology/src/importer.js';
 import { layoutDiagram, PAPERS } from '../chronology/src/diagram.js';
+import { buildDocx } from '../chronology/src/docx.js';
 import { bulk, SAMPLES } from '../chronology/src/samples.js';
 import { decodeText, parseDelimited } from '../chronology/src/table.js';
 import { formatTime, fromInputs, fromSerial, parseTimeCell, parseTimeText, timeValue } from '../chronology/src/time.js';
@@ -500,6 +501,62 @@ test('Word・PowerPoint：絞り込んだ全件・全文が入り、条件と除
   }
   expect(slides.join('')).toContain('<a:tailEnd type="triangle"/>');
   for (const s of slides) { const ids = [...s.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]); expect(new Set(ids).size).toBe(ids.length); }
+});
+
+test('引継ぎ資料：独自の対応状況・未入力・確認状況の未入力を、済んだ記録や確認済みと混同しない', () => {
+  let p = M.newProject();
+  const rows = [['未対応', 'no'], ['対応要', 'yes'], ['確認待ち', 'yes'], ['調査中', ''], ['', ''], ['完了', 'yes'], ['対応不要', ''], ['済', 'no'], ['調査中', 'no']];
+  for (const [i, [status, verify]] of rows.entries()) p = M.addRecord(p, { title: `件名${i + 1}`, body: `本文${i + 1}`, status, verify }).project;
+  p = M.addRevision(p, 'R0009', { type: 'cancel', reason: '誤報' }).project;
+  const view = Q.defaultView();
+  const xml = buildDocx(p, view, Q.select(p, view), { title: '題名', at: timeValue({ d: '2026-10-12', t: '10:00' }), kind: 'handover' })['word/document.xml'];
+  // 見出し（番号付き）ごとに、載っている記録IDを集める
+  const sections = Object.fromEntries(xml.split('<w:pStyle w:val="1"/>').slice(1).map((s) => { const [name, ...rest] = texts(s, 'w:t'); return [name.replace(/^\d+．/, ''), rest.filter((t) => /^R\d{4}$/.test(t))]; }));
+  expect(sections).toMatchObject({
+    '対応が済んでいない記録（2件）': ['R0001', 'R0002'],
+    '対応状況の要確認（3件）': ['R0003', 'R0004', 'R0005'],
+    '未確認の記録（2件）': ['R0001', 'R0008'],
+    '確認状況が未入力の記録（3件）': ['R0004', 'R0005', 'R0007'],
+  });
+  expect(xml).toContain('未入力 1件を含む');
+  expect(sections['時系列一覧']).toHaveLength(9);
+});
+
+test('絞り込んだ出力と表示に、対象外の事案・メモ・関連先の内容を含めない', async ({ page }) => {
+  let p = M.newProject();
+  p = { ...p, info: { title: '道路の資料', note: '' } };
+  p = M.addCase(p, { name: '道路冠水', status: '対応中', note: '道路のメモ' }).project;
+  p = M.addCase(p, { name: '範囲外事案名', status: '範囲外状況', note: '範囲外メモ' }).project;
+  const at = (t) => timeValue({ d: '2026-10-12', t });
+  p = M.addRecord(p, { occurred: at('10:00'), title: '冠水', body: '冠水の本文', caseId: 'J001', dept: '土木課', status: '対応中' }).project;
+  p = M.addRecord(p, { occurred: at('10:10'), title: '範囲外件名', body: '範囲外本文', caseId: 'J002', dept: '範囲外部署' }).project;
+  p = M.addRecord(p, { occurred: at('10:20'), title: '解消', body: '解消の本文', caseId: 'J001', dept: '土木課', status: '完了' }).project;
+  for (const [a, b, t] of [['R0001', 'R0002', '範囲外説明1'], ['R0002', 'R0003', '範囲外説明2'], ['R0001', 'R0003', '経過']]) p = M.addLink(p, a, b, t);
+  const work = { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(p)) };
+  await page.setInputFiles('#file-open', work);
+  await page.selectOption('#f-caseId', 'J001');
+  await page.check('#before');
+  const all = (bytes) => Object.values(unzipSync(bytes)).map((b) => strFromU8(b)).join('\n');
+  const got = {};
+  for (const kind of ['xlsx', 'handover', 'review', 'pptx']) got[kind] = all((await output(page, kind)).bytes);
+  got.svg = strFromU8((await output(page, 'svg')).bytes);
+  for (const kind of ['print-list', 'print-cases', 'print-diagram']) {
+    await page.click('#output');
+    await page.click(`[data-out="${kind}"]`);
+    await expect(page.locator('#print')).toContainText('道路の資料');
+    got[kind] = await page.locator('#print').innerHTML();
+  }
+  for (const tab of ['list', 'cases', 'diagram']) { await page.click(`[data-tab="${tab}"]`); got[tab] = await page.locator('#view').innerHTML(); }
+  for (const [kind, s] of Object.entries(got)) {
+    expect(s, kind).not.toMatch(/範囲外(事案名|状況|メモ|件名|本文|部署|説明)/);
+    expect(s, kind).toContain('表示範囲外の記録'); // 関連があることは示す
+    expect(s, kind).toContain('経過'); // 範囲内どうしの関連はそのまま
+  }
+  // 元のデータは変えない。絞り込まなければ、関連先も事案もすべて載る
+  await page.click('#f-clear');
+  const saved = await doc(page);
+  expect([saved.cases, saved.links, saved.records]).toEqual([p.cases, p.links, p.records]);
+  for (const kind of ['xlsx', 'handover']) { const s = all((await output(page, kind)).bytes); for (const t of ['範囲外事案名', '範囲外メモ', '範囲外説明1']) expect(s, kind).toContain(t); }
 });
 
 test('SVG・PNG と印刷：ページ数が合い、白紙や欠けがない', async ({ page }) => {

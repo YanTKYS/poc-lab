@@ -1,15 +1,21 @@
 // 引継ぎ資料・事後検証資料を、編集できる DOCX（表と段落）にする。戻り値は { パス: 文字列 }
 import { label } from './model.js';
-import { AXIS_NAME, basisLines, groupByCase } from './query.js';
+import { AXIS_NAME, basisLines, casesInScope, groupByCase } from './query.js';
 import { contentParts, marks, NOTICE, otherTimes, revisionText } from './report.js';
+import { head } from './text.js';
 import { formatClock, formatDate, formatTime } from './time.js';
 import { contentTypes, CORE, coreProps, esc, HEAD, R_NS, rels } from './xml.js';
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const twip = (mm) => Math.round((mm * 1440) / 25.4);
 const PAPER = { A4: [210, 297], A3: [297, 420] };
-// 引継ぎ資料に載せる「済んでいない」対応状況。言葉が一致するものだけを拾い、内容からは判定しない
-export const OPEN_STATUS = ['未対応', '対応中', '対処要', '対処中', '処理中', '継続中'];
+// 引継ぎ資料での対応状況の区別。言葉が一致するものだけを分け、どちらにもない言葉と未入力は「要確認」にする。本文からは判定しない
+export const OPEN_STATUS = ['未対応', '対応中', '対応要', '対処要', '対処中', '処理中', '継続中'];
+export const DONE_STATUS = ['完了', '対応完了', '対応済', '対応済み', '対処完了', '対処済', '対処済み', '処理済', '処理済み', '済', '済み', '対応不要', '対処不要'];
+export function statusKind(status) {
+  const s = status.normalize('NFKC').trim();
+  return OPEN_STATUS.includes(s) ? 'open' : DONE_STATUS.includes(s) ? 'done' : 'unknown';
+}
 const COLOR = { title: '1B1F24', body: '1B1F24', sub: '4A5360', before: '7A3B00' };
 
 const run = (text, { bold, strike, color, size } = {}) => {
@@ -44,6 +50,7 @@ export function buildDocx(project, view, sel, { title, at, kind }) {
   const room = pw - 30;
   const share = (...parts) => { const fixed = parts.reduce((a, p) => a + (p || 0), 0); return parts.map((p) => p || room - fixed); };
   const l = (k) => label(project, k);
+  const shown = new Set(sel.rows.map((e) => e.id));
 
   /** 記録の表。日付が変わるところに見出しの行を入れる。 */
   const recordTable = (rows, { days = true } = {}) => {
@@ -59,12 +66,14 @@ export function buildDocx(project, view, sel, { title, at, kind }) {
         text(time, { bold: true }) + (v.x ? text(`原文：${v.x}`, { color: COLOR.sub, size: 8 }) : '') + otherTimes(project, e.rec, view.axis).map((t) => text(t, { color: COLOR.sub, size: 8 })).join(''),
         text(e.id) + (flags.length ? text(flags.join('・'), { bold: true, size: 8, color: 'A01C1C' }) : ''),
         text(e.rec.dept) + (e.rec.category ? text(e.rec.category, { color: COLOR.sub, size: 8 }) : ''),
-        contentParts(project, e, view).map((p) => text(p.text, { bold: p.kind === 'title', strike: strike && (p.kind === 'title' || p.kind === 'body'), color: COLOR[p.kind], size: p.kind === 'sub' || p.kind === 'before' ? 8.5 : undefined })).join(''),
-        text([e.rec.status, e.rec.verify && project.settings.verify[e.rec.verify]].filter(Boolean).join('\n')),
+        contentParts(project, e, view, shown).map((p) => text(p.text, { bold: p.kind === 'title', strike: strike && (p.kind === 'title' || p.kind === 'body'), color: COLOR[p.kind], size: p.kind === 'sub' || p.kind === 'before' ? 8.5 : undefined })).join(''),
+        text(`${e.rec.status || '（対応未入力）'}\n${project.settings.verify[e.rec.verify] ?? '（確認未入力）'}`),
       ] });
     }
     return table(share(31, 17, 24, 0, 20), [`${AXIS_NAME[view.axis]}日時`, 'ID', l('dept'), '件名・内容・対応', '対応／確認'], out);
   };
+  /** 件名だけの短い表 */
+  const briefTable = (rows) => table(share(44, 17, 34, 0, 24), [`${AXIS_NAME[view.axis]}日時`, 'ID', l('dept'), '件名（件名がなければ内容の冒頭）', l('status')], rows.map((e) => ({ cells: [text(formatTime(e.rec[view.axis])), text(e.id), text(e.rec.dept), text(e.rec.title || head(e.rec.body.replace(/\n+/g, ' '), 60).text), text(e.rec.status)] })));
   const groups = groupByCase(project, sel.rows);
   const blank = (heads, n = 3) => table(heads.map(() => room / heads.length), heads, Array.from({ length: n }, () => ({ height: 14, cells: heads.map(() => '') })));
 
@@ -74,18 +83,24 @@ export function buildDocx(project, view, sel, { title, at, kind }) {
   for (const t of [...basisLines(project, view, sel, at), NOTICE]) body += text(t, { size: 9 });
   if (project.info.note) body += text(project.info.note);
 
-  body += h('事案の状況') + (project.cases.length ? table(share(16, 58, 24, 22, 0), ['事案ID', '事案名', '事案の状況', '記録数', 'メモ'], [
-    ...project.cases.map((c) => ({ cells: [text(c.id), text(c.name), text(c.status || '（未入力）'), text(`${sel.rows.filter((e) => e.rec.caseId === c.id).length}件`), text(c.note)] })),
+  const cases = casesInScope(project, sel);
+  body += h('事案の状況') + (cases.length ? table(share(16, 58, 24, 22, 0), ['事案ID', '事案名', '事案の状況', '記録数', 'メモ'], [
+    ...cases.map((c) => ({ cells: [text(c.id), text(c.name), text(c.status || '（未入力）'), text(`${sel.rows.filter((e) => e.rec.caseId === c.id).length}件`), text(c.note)] })),
     ...(sel.rows.some((e) => !e.rec.caseId) ? [{ cells: [text('－'), text('（未分類の記録）'), '', text(`${sel.rows.filter((e) => !e.rec.caseId).length}件`), ''] }] : []),
-  ]) : text('事案の登録はありません。')) + text('事案の状況は利用者が指定したものです（記録から自動で判定していません）。', { size: 8.5, color: COLOR.sub });
+  ]) : text('表示範囲に、事案に関連付けた記録はありません。')) + text(`事案の状況は利用者が指定したものです（記録から自動で判定していません）。${sel.excluded ? '絞り込んでいるため、表示範囲に記録がある事案だけを載せています。' : ''}`, { size: 8.5, color: COLOR.sub });
 
   if (kind === 'handover') {
     const live = sel.rows.filter((e) => !e.cancelled);
-    const open = live.filter((e) => OPEN_STATUS.includes(e.rec.status));
-    const blankStatus = live.filter((e) => !e.rec.status).length;
-    body += h(`対応が済んでいない記録（${open.length}件）`) + text(`${l('status')}が${OPEN_STATUS.map((s) => `「${s}」`).join('')}の記録です。ほかの言葉で入れた記録は載りません。${blankStatus ? `${l('status')}が未入力の記録が、ほかに${blankStatus}件あります。` : ''}`, { size: 8.5, color: COLOR.sub }) + (open.length ? recordTable(open) : text('ありません。'));
+    const by = (k) => live.filter((e) => statusKind(e.rec.status) === k);
+    const [open, unknown] = [by('open'), by('unknown')];
+    const small = (t) => text(t, { size: 8.5, color: COLOR.sub });
+    const words = (list) => list.map((s) => `「${s}」`).join('');
+    body += h(`対応が済んでいない記録（${open.length}件）`) + small(`${l('status')}が${words(OPEN_STATUS)}の記録です。`) + (open.length ? recordTable(open) : text('ありません。'));
+    body += h(`${l('status')}の要確認（${unknown.length}件）`) + small(`済んだかどうかを言葉から判断できない記録です（未入力 ${unknown.filter((e) => !e.rec.status.trim()).length}件を含む）。${words(DONE_STATUS)}の記録と、取り消した記録は載せていません。`) + (unknown.length ? recordTable(unknown) : text('ありません。'));
     const doubt = live.filter((e) => e.rec.verify === 'no');
     body += h(`${project.settings.verify.no}の記録（${doubt.length}件）`) + (doubt.length ? recordTable(doubt) : text('ありません。'));
+    const unset = live.filter((e) => !e.rec.verify);
+    body += h(`${l('verify')}が未入力の記録（${unset.length}件）`) + small(`${project.settings.verify.yes}ではありません。内容は時系列一覧にあります。`) + (unset.length ? briefTable(unset) : text('ありません。'));
     body += h('引継ぎ事項（記入欄）') + blank(['引き継ぐこと', '期限・相手', '担当']);
   }
   body += h('時系列一覧') + (sel.rows.length ? recordTable(sel.rows) : text('条件に合う記録がありません。'));

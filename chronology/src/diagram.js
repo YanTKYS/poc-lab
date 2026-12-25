@@ -2,6 +2,7 @@
 // 出力は図形の一覧を持つページで、画面・印刷・PNG・SVG・PPTX が同じものを使う（単位は 1/96 インチ）。
 import { display, label } from './model.js';
 import { AXIS_NAME } from './query.js';
+import { OUT_OF_SCOPE } from './report.js';
 import { clip, head, LINE, textWidth, wrap } from './text.js';
 import { formatClock, formatDate, formatSpan, formatTime, minutes, shortDate } from './time.js';
 
@@ -111,7 +112,7 @@ export function layoutDiagram(project, view, sel, { page = null, width = 1000, t
   const lanes = laneNames(project, view, sel);
   const links = opt.links ? project.links : [];
   const shown = new Set(rows.map((e) => e.id));
-  const linkText = (id) => links.filter((l) => l.from === id || l.to === id).map((l) => (l.from === id ? `→${l.to}` : `←${l.from}`) + (l.label ? `（${l.label}）` : '') + (shown.has(l.from === id ? l.to : l.from) ? '' : '※表示範囲外')).join(' ');
+  const linkText = (id) => links.filter((l) => l.from === id || l.to === id).map((l) => (l.from === id ? `→${l.to}` : `←${l.from}`) + (!shown.has(l.from === id ? l.to : l.from) ? OUT_OF_SCOPE : l.label ? `（${l.label}）` : '')).join(' ');
   const cut = [];
   const cards = rows.map((e) => {
     const t = linkText(e.id);

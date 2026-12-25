@@ -1,7 +1,7 @@
 // 時系列一覧・事案別一覧などを、編集できる XLSX にする。戻り値は { files: { パス: 文字列 }, warnings }
 import { caseOf, display, label, TIMES } from './model.js';
-import { AXIS_NAME, basisLines, groupByCase } from './query.js';
-import { beforeText, NOTICE } from './report.js';
+import { AXIS_NAME, basisLines, casesInScope, groupByCase } from './query.js';
+import { beforeText, NOTICE, OUT_OF_SCOPE } from './report.js';
 import { toSerialDate, toSerialTime } from './time.js';
 import { wrap } from './text.js';
 import { contentTypes, CORE, coreProps, esc, HEAD, R_NS, rels } from './xml.js';
@@ -41,7 +41,7 @@ function timeNote(project, r) {
   }).join('\n');
 }
 /** 記録の列。日付と時刻は別の列にし、分からない欄は空けておく。 */
-export function recordColumns(project) {
+export function recordColumns(project, shown) {
   const l = (k) => label(project, k);
   const t = (key, get, width) => ({ name: l(key), width, get });
   return [
@@ -56,7 +56,7 @@ export function recordColumns(project) {
     { name: '事案ID', width: 8, get: (e) => e.rec.caseId }, { name: '事案名', width: 18, get: (e) => caseOf(project, e.rec.caseId)?.name ?? '' },
     { name: l('status'), width: 10, get: (e) => e.rec.status }, { name: l('verify'), width: 10, get: (e) => display(project, 'verify', e.rec.verify) },
     { name: '訂正・取消', width: 14, get: (e) => e.revs.map((v) => `${v.type === 'cancel' ? '取消' : '訂正'} ${v.id}`).join('\n') },
-    { name: '関連', width: 12, get: (e) => project.links.filter((x) => x.from === e.id || x.to === e.id).map((x) => (x.from === e.id ? `→${x.to}` : `←${x.from}`)).join('\n') },
+    { name: '関連', width: 12, get: (e) => project.links.filter((x) => x.from === e.id || x.to === e.id).map((x) => { const other = x.from === e.id ? x.to : x.from; return `${x.from === e.id ? '→' : '←'}${other}${shown.has(other) ? '' : OUT_OF_SCOPE}`; }).join('\n') },
     { name: l('note'), width: 28, get: (e) => e.rec.note },
   ];
 }
@@ -87,7 +87,8 @@ export function buildXlsx(project, view, sel, { title, at }) {
   };
   const info = [...basisLines(project, view, sel, at), NOTICE];
   // 印刷して読むための一覧（主な項目）と、集計や再取り込みに使う全項目を分ける
-  const all = recordColumns(project);
+  const ids = new Set(sel.rows.map((e) => e.id));
+  const all = recordColumns(project, ids);
   const l = (k) => label(project, k);
   const pick = (key, width) => ({ name: l(key), width, get: (e) => e.rec[key] });
   const main = [
@@ -100,15 +101,14 @@ export function buildXlsx(project, view, sel, { title, at }) {
   const groups = groupByCase(project, sel.rows);
   add('事案別一覧', [{ name: '事案', width: 17, get: (e) => display(project, 'caseId', e.rec.caseId) || '（未分類）' }, { name: '事案の状況', width: 9, get: (e) => caseOf(project, e.rec.caseId)?.status ?? '' }, ...main.filter((c) => c.name !== '事案')], groups.flatMap((g) => g.rows), info);
   add('全項目', all, sel.rows, info);
-  add('事案', [{ name: '事案ID', width: 9, get: (c) => c.id }, { name: '事案名', width: 30, get: (c) => c.name }, { name: '事案の状況', width: 12, get: (c) => c.status }, { name: '表示範囲の記録数', width: 12, get: (c) => String(sel.rows.filter((e) => e.rec.caseId === c.id).length) }, { name: 'メモ', width: 50, get: (c) => c.note }], project.cases, info);
-  const ids = new Set(sel.rows.map((e) => e.id));
+  add('事案', [{ name: '事案ID', width: 9, get: (c) => c.id }, { name: '事案名', width: 30, get: (c) => c.name }, { name: '事案の状況', width: 12, get: (c) => c.status }, { name: '表示範囲の記録数', width: 12, get: (c) => String(sel.rows.filter((e) => e.rec.caseId === c.id).length) }, { name: 'メモ', width: 50, get: (c) => c.note }], casesInScope(project, sel), info);
   const revs = project.revisions.filter((v) => ids.has(v.target));
   if (revs.length) {
     add('訂正・取消', [{ name: '訂正ID', width: 8, get: (v) => v.id }, { name: '対象の記録ID', width: 10, get: (v) => v.target }, { name: '種別', width: 7, get: (v) => (v.type === 'cancel' ? '取消' : '訂正') }, { name: '訂正の記録日', width: 14, get: (v) => ({ date: v.at.d }) }, { name: '訂正の記録時刻', width: 9, get: (v) => ({ time: v.at.t }) },
       { name: '訂正前 → 訂正後', width: 70, get: (v) => beforeText(project, v) }, { name: '理由', width: 34, get: (v) => v.reason }, { name: '訂正者', width: 14, get: (v) => v.by }], revs, info);
   }
   const links = project.links.filter((l) => ids.has(l.from) || ids.has(l.to));
-  if (links.length) add('関連', [{ name: '関連ID', width: 8, get: (l) => l.id }, { name: '元の記録ID', width: 10, get: (l) => l.from }, { name: '先の記録ID', width: 10, get: (l) => l.to }, { name: '説明', width: 40, get: (l) => l.label }], links, info);
+  if (links.length) add('関連', [{ name: '関連ID', width: 8, get: (l) => l.id }, { name: '元の記録ID', width: 10, get: (l) => l.from }, { name: '先の記録ID', width: 10, get: (l) => l.to }, { name: '説明', width: 40, get: (l) => (ids.has(l.from) && ids.has(l.to) ? l.label : OUT_OF_SCOPE.replace('の記録', 'の記録との関連')) }], links, info);
 
   const q = (s) => `'${s.name}'`;
   const X = 'officedocument.spreadsheetml.';
