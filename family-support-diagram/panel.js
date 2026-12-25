@@ -73,13 +73,15 @@ export function renderPanel(root, ctx) {
   };
   const nodes = (except) => Object.fromEntries([...doc.households.filter((v) => v.members.length), ...doc.people, ...doc.orgs].filter((v) => v.id !== except).map((v) => [v.id, nodeName(doc, v.id)]));
   const linkSection = (id) => {
+    const empty = id[0] === 'h' && !byAny(doc, id).members.length;
     const others = nodes(id);
     const s = h('select', {}, options(others));
     return [
       h('h3', {}, '支援関係（エコマップの線）'),
       doc.links.filter((l) => l.from === id || l.to === id).map((l) => linkCard(l, id)),
-      Object.keys(others).length ? [field('つなぐ相手', s), h('div', { class: 'buttons' }, button('線を追加', () => change((d) => { addLink(d, id, s.value); }, { structure: true })))] : null,
-      id[0] === 'o' ? null : h('div', { class: 'buttons' }, button('関係機関・関係者を追加してつなぐ', () => add((d) => { const o = addOrg(d); addLink(d, o.id, id); return o; }))),
+      empty ? h('p', { class: 'hint' }, '支援関係の線は、構成員を加えるとつなげます。') : null,
+      Object.keys(others).length && !empty ? [field('つなぐ相手', s), h('div', { class: 'buttons' }, button('線を追加', () => change((d) => { addLink(d, id, s.value); }, { structure: true })))] : null,
+      id[0] === 'o' || empty ? null : h('div', { class: 'buttons' }, button('関係機関・関係者を追加してつなぐ', () => add((d) => { const o = addOrg(d); addLink(d, o.id, id); return o; }))),
     ];
   };
 

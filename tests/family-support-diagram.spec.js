@@ -2,7 +2,7 @@
 import { test as base, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { unzipSync, strFromU8 } from 'fflate';
-import { addChild, addChildOf, addHousehold, addLink, addOrg, addPartner, addPerson, addUnion, ageOf, emptyDoc, parse, remove, serialize } from '../family-support-diagram/model.js';
+import { addChild, addChildOf, addHousehold, addLink, addOrg, addPartner, addPerson, addUnion, ageOf, emptyDoc, parse, remove, serialize, setMember } from '../family-support-diagram/model.js';
 import { arrange, familyLines, personRect } from '../family-support-diagram/layout.js';
 import { buildScene, buildSheet } from '../family-support-diagram/scene.js';
 import { overlaps } from '../family-support-diagram/geometry.js';
@@ -138,6 +138,56 @@ test('同居の囲みは構成員だけを含み、エコマップの全要素�
   }
 });
 
+/** 支援関係は、図に描かれるか、描けないことを警告するかのどちらかになる。 */
+function drawnLinks(doc, view) {
+  arrange(doc);
+  const s = buildSheet(doc, view);
+  const drawn = doc.links.filter((l) => s.groups.some((g) => g.id === l.id)).length;
+  expect(drawn + s.warnings.filter((w) => w.includes('支援関係の線は')).length).toBe(doc.links.length);
+  return { drawn, warnings: s.warnings };
+}
+
+test('世帯が空でも重複していても、描けない支援関係を黙って欠落させない', () => {
+  const doc = emptyDoc();
+  const a = addPerson(doc, { name: '甲さん', focus: true }).id;
+  const h = addHousehold(doc, [a], '甲の世帯').id;
+  const school = addOrg(doc, { name: '架空の学校' }).id;
+  addLink(doc, school, h);
+  // 線のある世帯は空にできず、データも変わらない
+  const before = serialize(doc);
+  expect(() => setMember(doc, h, a, false)).toThrow('最後の構成員は外せません');
+  expect(() => remove(doc, a)).toThrow('最後の構成員は外せません');
+  expect(serialize(doc)).toBe(before);
+  expect(() => addLink(doc, school, addHousehold(doc, [], '空の世帯').id)).toThrow('構成員のいない世帯');
+  // 線を消せば外せる
+  const free = parse(before);
+  remove(free, free.links[0].id);
+  setMember(free, h, a, false);
+  expect(free.households[0].members).toEqual([]);
+
+  // 以前に保存した「空の世帯への線」は、捨てずに読み込んで警告する
+  const old = JSON.parse(before);
+  old.households[0].members = [];
+  const loaded = parse(JSON.stringify(old));
+  expect(loaded.links).toHaveLength(1);
+  for (const view of ['ecomap', 'combined']) {
+    const { drawn, warnings } = drawnLinks(loaded, view);
+    expect(drawn).toBe(0);
+    expect(warnings[0]).toMatch(/「架空の学校」と「甲の世帯」の支援関係の線は、「甲の世帯」に構成員がいないため/);
+  }
+
+  // 同じ人だけの世帯が2つ：エコマップでは後の世帯の円を描けない
+  const twin = parse(before);
+  const second = addHousehold(twin, [a], '乙の世帯').id;
+  addLink(twin, school, second);
+  expect(drawnLinks(twin, 'ecomap')).toMatchObject({ drawn: 1, warnings: [expect.stringContaining('全員ほかの世帯の円に入っている')] });
+  expect(drawnLinks(twin, 'combined')).toEqual({ drawn: 2, warnings: [] });
+  // 一部だけ重複：線は描かれ、円に入らない人を知らせる
+  setMember(twin, second, addPerson(twin, { name: '乙さん' }).id, true);
+  expect(drawnLinks(twin, 'ecomap')).toEqual({ drawn: 2, warnings: ['甲さんは「乙の世帯」にも登録されていますが、この図では「甲の世帯」の円だけに描いています。'] });
+  expect(drawnLinks(parse(serialize(twin)), 'ecomap').drawn).toBe(2);
+});
+
 test('年齢は生年月日と作成日から計算し、不正な保存ファイルは理由を示して拒否する', () => {
   const doc = { ...emptyDoc(), date: '2026-04-01' };
   const age = (birth, more = {}) => ageOf(doc, { age: '', deceased: false, ...more, birth });
@@ -233,6 +283,38 @@ test('支援関係を追加・変更し、3種類の図で人物を入力し直�
   await expect(page.locator('#world g[data-kind=person]:not(.halo)')).toHaveCount(4);
   await button(page, '元に戻す').click();
   await expect(page.locator('#world g[data-kind=person]:not(.halo)')).toHaveCount(5);
+});
+
+test('描けない支援関係を、画面と出力プレビューに示し、線が消える操作は理由を示して止める', async ({ page }) => {
+  await button(page, '人物を追加').click();
+  await page.getByLabel('氏名または識別名（任意）').fill('甲さん');
+  await button(page, 'この人の世帯を新しく作る').click();
+  await page.getByLabel('世帯の名前（任意）').fill('甲の世帯');
+  await button(page, '関係機関・関係者を追加してつなぐ').click();
+  await page.getByLabel('名称').fill('架空の学校');
+  await button(page, 'エコマップ').click();
+  await expect(page.locator('#world g[data-kind=link]')).toHaveCount(1);
+  await pick(page, 'p1');
+  await page.getByLabel('甲の世帯', { exact: true }).click();
+  await expect(page.locator('#status')).toContainText('最後の構成員は外せません');
+  await expect(page.getByLabel('甲の世帯', { exact: true })).toBeChecked();
+  await button(page, '人物を削除').click();
+  await expect(page.locator('#status')).toContainText('最後の構成員は外せません');
+  const doc = await saved(page);
+  expect([doc.people.length, doc.links.length, doc.households[0].members.length]).toEqual([1, 1, 1]);
+  await expect(page.locator('#omitted')).toBeHidden();
+
+  doc.households[0].members = [];
+  await page.locator('#file').setInputFiles({ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) });
+  await expect(page.locator('#omitted')).toContainText('「甲の世帯」に構成員がいない');
+  await button(page, '印刷・出力').click();
+  await expect(page.locator('#warning')).toContainText('この図に描かれていません');
+  await button(page, '閉じる').click();
+  // 画面の案内どおり構成員を加えると、線が描かれて警告が消える
+  await pick(page, 'p1');
+  await page.getByLabel('甲の世帯', { exact: true }).check();
+  await expect(page.locator('#omitted')).toBeHidden();
+  await expect(page.locator('#world g[data-kind=link]')).toHaveCount(1);
 });
 
 test('入力や読込データの文字を、HTMLとして解釈しない', async ({ page }) => {

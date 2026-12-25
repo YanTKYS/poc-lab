@@ -192,6 +192,24 @@ function linkGroups(doc, nodes, labels, avoid, curved = false) {
 }
 
 // ---- 図全体 ----
+/** 登録されているのに、この図に描けない支援関係と世帯の構成員。黙って欠落させず、利用者に知らせる。 */
+function omissions(doc, view, nodes) {
+  const out = [];
+  for (const l of doc.links) {
+    const lost = [l.from, l.to].filter((id) => !nodes[id]).map((id) => byId(doc.households, id));
+    if (!lost.length) continue;
+    const why = lost.map((h) => (h?.members.length ? `「${nodeName(doc, h.id)}」の構成員が、全員ほかの世帯の円に入っている` : `「${nodeName(doc, h?.id || '')}」に構成員がいない`)).join('、');
+    out.push(`「${nodeName(doc, l.from)}」と「${nodeName(doc, l.to)}」の支援関係の線は、${why}ため、この図に描かれていません。構成員を見直すか、人物につなぎ直してください。`);
+  }
+  if (view === 'ecomap') {
+    const { households, home } = ecomapParts(doc);
+    for (const h of households) if (nodes[h.id]) for (const m of h.members) if (home.get(m) !== h) {
+      out.push(`${personName(doc, m)}は「${nodeName(doc, h.id)}」にも登録されていますが、この図では「${nodeName(doc, home.get(m).id)}」の円だけに描いています。`);
+    }
+  }
+  return out;
+}
+
 export function buildScene(doc, view) {
   const groups = [];
   const nodes = {};
@@ -258,7 +276,7 @@ export function buildScene(doc, view) {
     groups.push(...names, ...linkLabels(links));
   }
   const bounds = pad(boundsOf(groups.flatMap((g) => g.items.map(itemRect))), 12);
-  return { groups, bounds, hidden };
+  return { groups, bounds, hidden, warnings: view === 'genogram' ? [] : omissions(doc, view, nodes) };
 }
 const linkLabels = (links) => links.filter((g) => g.items.some((i) => i.t === 'text')).map((g) => ({ id: g.id, kind: 'link', title: g.title, items: g.items.filter((i) => i.t === 'text') }));
 
@@ -371,5 +389,5 @@ export function buildSheet(doc, view) {
   const dy = top + (room - b.h * s) / 2 - b.y * s;
   groups.unshift(...scene.groups.map((g) => ({ ...g, items: g.items.map((i) => transform(i, s, dx, dy)) })));
   const sizes = scene.groups.flatMap((g) => g.items.filter((i) => i.t === 'text').map((i) => i.fs));
-  return { w: W, h: H, mm: [mmW, mmH], groups, hidden: scene.hidden, scale: s, minPt: sizes.length ? Math.min(...sizes) * s * 0.75 : null, empty: !scene.groups.length };
+  return { w: W, h: H, mm: [mmW, mmH], groups, hidden: scene.hidden, warnings: scene.warnings, scale: s, minPt: sizes.length ? Math.min(...sizes) * s * 0.75 : null, empty: !scene.groups.length };
 }

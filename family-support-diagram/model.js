@@ -120,8 +120,14 @@ export function addHousehold(doc, members = [], label = '') {
   doc.households.push(h);
   return h;
 }
+/** 支援関係の線がある世帯を、構成員なしにしない（線を描く場所がなくなり、図から消えるため）。 */
+function keepMember(doc, h, person) {
+  if (h.members.length !== 1 || h.members[0] !== person || !linksOf(doc, h.id).length) return;
+  throw new UserError(`「${nodeName(doc, h.id)}」には支援関係の線があるため、最後の構成員は外せません。先に、別の構成員を加えるか、その線を削除してください。`);
+}
 export function setMember(doc, household, person, on) {
   const h = byId(doc.households, household);
+  if (!on) keepMember(doc, h, person);
   h.members = h.members.filter((m) => m !== person);
   if (on) h.members.push(person);
   delete doc.pos.ecomap[person]; // 円の内外が変わるので、エコマップではこの人だけ置き直す
@@ -132,8 +138,10 @@ export function addOrg(doc, values = {}) {
   doc.orgs.push(o);
   return o;
 }
+export const linksOf = (doc, id) => doc.links.filter((l) => l.from === id || l.to === id);
 export function addLink(doc, from, to, values = {}) {
   if (from === to) throw new UserError('同じ相手どうしは、つなげません。');
+  if (doc.households.some((h) => (h.id === from || h.id === to) && !h.members.length)) throw new UserError('構成員のいない世帯には、支援関係の線をつなげません。先に構成員を加えてください。');
   const l = { id: newId(doc, 'l'), from, to, type: 'normal', arrow: 'none', label: '', ...values };
   doc.links.push(l);
   return l;
@@ -181,6 +189,7 @@ const addChildOnce = (doc, child, parent, type) => {
 /** 要素を消す。残る親子関係は失わないよう、残った親だけとの関係に置き換える。 */
 export function remove(doc, id) {
   if (id[0] === 'p') {
+    for (const h of doc.households) keepMember(doc, h, id);
     for (const u of doc.unions.filter((v) => v.a === id || v.b === id)) {
       const rest = u.a === id ? u.b : u.a;
       const kids = doc.parentage.filter((c) => c.union === u.id);
@@ -286,8 +295,9 @@ export function parse(text) {
   });
   doc.orgs = list(raw.orgs, '関係機関').map((o) => ({ id: id(o?.id, 'o'), name: str(o.name, '関係機関'), kind: pick(o.kind, ORG_KINDS, '関係機関'), contact: str(o.contact, '関係機関') }));
   for (const l of list(raw.links, '支援関係')) {
-    const made = { id: id(l?.id, 'l'), type: pick(l.type, LINK_TYPES, '支援関係'), arrow: pick(l.arrow, ARROWS, '支援関係'), label: str(l.label, '支援関係') };
-    addLink(doc, ref(l.from, 'pho'), ref(l.to, 'pho'), made);
+    const made = { id: id(l?.id, 'l'), from: ref(l.from, 'pho'), to: ref(l.to, 'pho'), type: pick(l.type, LINK_TYPES, '支援関係'), arrow: pick(l.arrow, ARROWS, '支援関係'), label: str(l.label, '支援関係') };
+    if (made.from === made.to) throw bad('支援関係');
+    doc.links.push(made); // 構成員のいない世帯への線も捨てずに読み込み、描けないことを画面で知らせる
   }
   for (const k of Object.keys(doc.show)) doc.show[k] = bool(raw.show?.[k], '表示設定');
   for (const k of Object.keys(doc.marks)) doc.marks[k] = pick(raw.marks?.[k], MARKS[k], '記号設定');

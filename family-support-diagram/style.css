@@ -63,6 +63,8 @@ main { flex: 1; display: grid; grid-template-columns: 340px minmax(0, 1fr); min-
 #legend summary { cursor: pointer; }
 #legend svg { display: block; margin: 4px 0 6px; max-width: 100%; }
 #status { min-height: 32px; padding: 5px 14px; font-size: 13px; color: #3b444f; }
+.warning { margin: 8px 12px 0; padding: 6px 12px; max-height: 110px; overflow-y: auto; background: #fdecea; border: 1px solid #c98a86; border-radius: 6px; color: #8c1d16; font-size: 13px; font-weight: bold; white-space: pre-line; }
+dialog .warning { margin: 8px 0; }
 #status.error { color: #a3221a; font-weight: bold; }
 
 dialog { width: min(1100px, 94vw); max-height: 94vh; padding: 16px 20px 20px; border: 1px solid #8a93a0; border-radius: 10px; }

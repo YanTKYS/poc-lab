@@ -1,5 +1,5 @@
 // 画面の状態と操作（選択・ドラッグ・拡大縮小・元に戻す・保存と読込・出力）。
-import { emptyDoc, find, nodeName, PAPERS, parse, remove, serialize, UserError, VIEWS } from './model.js';
+import { emptyDoc, find, linksOf, nodeName, PAPERS, parse, remove, serialize, UserError, VIEWS } from './model.js';
 import { arrange, ecomapParts, rearrange } from './layout.js';
 import { buildLegend, buildScene, buildSheet } from './scene.js';
 import { drawGroups, el, FONT, nodesOf, sheetPng, sheetSvg, svgText } from './render-svg.js';
@@ -77,6 +77,8 @@ function say(text, error = false) {
 }
 function showStatus() {
   const hidden = scene?.hidden.length ? `この図に出ていないもの: ${scene.hidden.join('、')}（同居世帯にも支援関係にも入っていないため）` : '';
+  $('omitted').textContent = (scene?.warnings || []).join('\n');
+  $('omitted').hidden = !scene?.warnings.length;
   $('status').textContent = [$('status').dataset.message, hidden].filter(Boolean).join('　') || 'クリックで選択、ドラッグで移動。何もない所のドラッグで図全体を動かせます。';
 }
 
@@ -156,9 +158,10 @@ function removeSelected() {
   if (!selected) return;
   const id = selected;
   const name = 'pho'.includes(id[0]) ? nodeName(doc, id) : '選択した関係';
-  selected = null;
+  const lines = linksOf(doc, id).length;
   change((d) => remove(d, id), { structure: true });
-  say(`${name}を削除しました。「元に戻す」で取り消せます。`);
+  if (find(doc, id)) return; // 削除できない理由は change() が表示している
+  say(`${name}${lines ? `と、つながっていた支援関係の線${lines}本` : ''}を削除しました。「元に戻す」で取り消せます。`);
 }
 function setView(view) {
   doc.view = view;
@@ -310,6 +313,8 @@ function refreshOutput() {
   if (s.hidden.length) notes.push(`この図に出ていないもの: ${s.hidden.join('、')}`);
   notes.push('印刷画面で送信先を「PDFに保存」にすると、PDFになります。出力したファイルにも個人情報が含まれることがあります。');
   $('advice').textContent = notes.join('\n');
+  $('warning').textContent = s.warnings.join('\n');
+  $('warning').hidden = !s.warnings.length;
 }
 function print() {
   const s = sheet();
