@@ -145,8 +145,8 @@ export function createEditor({ onChange, onMessage, rangeProblem }) {
     commit({ objects: rest }, tag);
   }
 
-  // locked：扱えない要素、fixed：利用者が固定した部品（部屋の外枠など）
-  const free = (o) => !o.locked && !o.fixed;
+  // locked：扱えない要素、pinned：扱えない要素を含むグループの中身、fixed：利用者が固定した部品（部屋の外枠など）
+  const free = (o) => !o.locked && !o.pinned && !o.fixed;
   const withGroup = (o) => (o.group ? doc.objects.filter((p) => p.group === o.group && free(p)) : [o]).map((p) => p.id);
 
   // ---- マウス・ペン操作 ----
@@ -222,6 +222,15 @@ export function createEditor({ onChange, onMessage, rangeProblem }) {
     return b.x < 0 || b.y < 0 ? { ...next, x: next.x + Math.max(0, -b.x), y: next.y + Math.max(0, -b.y) } : next;
   }
 
+  // 動かせないものを押したときは、理由を示す
+  function explain(e) {
+    const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]')?.dataset.id;
+    const o = doc.objects.find((p) => p.id === id);
+    const why = !o ? null : o.pinned ? '扱えない要素や設定を含むグループのため、動かせません。元のブックに反映すると、そのまま残ります。'
+      : o.locked ? '扱えない要素のため、動かせません。' : o.fixed ? '固定した部品です。動かすには「固定を解除」を押してください。' : null;
+    if (why) $('selection-note').textContent = why;
+  }
+
   function endDrag(e) {
     const d = drag;
     drag = null;
@@ -242,6 +251,7 @@ export function createEditor({ onChange, onMessage, rangeProblem }) {
         }
       }
       renderSelection();
+      if (!d.moved) explain(e);
     } else if (d.type === 'range') makePart(cellRange(d.start, p));
     // 変化がないときに図を作り直すと、ダブルクリックが成立しなくなる
     else if (d.moved) render();

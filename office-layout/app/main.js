@@ -49,6 +49,7 @@ function edit(doc) {
   $('ghost-label').hidden = !base;
   $('ghost').checked = false;
   $('layer-ghost').innerHTML = '';
+  $('include-source').checked = false;
   $('include-label').hidden = $('include-hint').hidden = !source?.bytes;
   $('result').replaceChildren();
   show('editor');
@@ -164,15 +165,17 @@ const fileBase = () => (editor.doc.source?.fileName.replace(/\.xlsx$/i, '') ?? e
 const line = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls ?? '' });
 
 function showResult(title, { report, verified }) {
-  const { checked, problems } = verified;
-  const counts = [['変更なし', report.kept], ['書き換え', report.edited], ['セルのまま移動', report.cellsMoved], ['セルから図形に変更', report.toShape], ['追加', report.added], ['削除・除外', report.deleted]].filter(([, n]) => n);
+  const { checked, problems, unchecked, omitted } = verified;
+  const counts = [['変更なし', report.kept], ['書き換え', report.edited], ['セルのまま移動', report.cellsMoved], ['セルから図形に変更', report.toShape], ['追加', report.added], ['削除', report.deleted]].filter(([, n]) => n);
   const list = document.createElement('ul');
   list.append(...report.warnings.map((w) => line('li', w)), ...problems.slice(0, 10).map((p) => line('li', `${p.name}：${p.wrong}が一致しません。`)));
   $('result').replaceChildren(
     line('p', `${title}を出力しました。`),
-    line('p', problems.length ? `読み直した結果、${checked}個のうち${problems.length}個が画面と一致しません。` : `読み直して、${checked}個すべての位置・文字・色が画面と一致することを確かめました。`, problems.length ? 'ng' : 'ok'),
+    line('p', problems.length ? `読み直した結果、画面と一致しないものが${problems.length}件あります（照合した部品 ${checked}個）。` : `読み直して照合した部品 ${checked}個は、位置・大きさ・回転・文字・色が画面と一致しました。`, problems.length ? 'ng' : 'ok'),
+    ...(unchecked ? [line('p', `照合していない要素が${unchecked}個あります（グラフ・非表示の図形など。元のまま残しています）。`)] : []),
+    ...(omitted ? [line('p', `出力に含めていない要素が${omitted}個あります。`, 'ng')] : []),
     line('p', counts.map(([k, n]) => `${k} ${n}個`).join('、')), list,
-    line('p', 'Excelで開いて、表示を確認してから使ってください。'),
+    line('p', '背景のセル、重なり順、ほかのシートは照合していません。Excelで開いて、表示を確認してから使ってください。'),
   );
   $('result').scrollIntoView({ block: 'nearest' });
 }
@@ -189,7 +192,11 @@ $('save-json').addEventListener('click', attempt(() => {
   const include = $('include-source').checked;
   download(saveProject(editor.doc, include), `${fileBase()}_編集データ.json`, 'application/json');
   dirty = false;
-  $('result').replaceChildren(line('p', '編集データを保存しました。', 'ok'));
+  const { source } = editor.doc;
+  $('result').replaceChildren(
+    line('p', '編集データを保存しました。', 'ok'),
+    ...(source?.bytes ? [line('p', include ? '元のブック全体（ほかのシート・非表示シートを含む）が入っています。渡す相手に注意してください。' : '元のブックは入っていません。このデータを開き直すと、元のExcelには反映できません。')] : []),
+  );
 }));
 $('export-svg').addEventListener('click', attempt(() => {
   download(docSvg(editor.doc), `${fileBase()}.svg`, 'image/svg+xml');

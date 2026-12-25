@@ -1,7 +1,7 @@
 // 新しいブックに作り直す（比較用。元のブックがない編集データでも使える）。
 // 部品はすべて図形にし、背景のセルは列幅・行の高さ・塗り・罫線・文字だけを再現する。
 import { encode } from './xml.js';
-import { axesOf, contains, parseRange, rangeToRef, refOf } from './grid.js';
+import { axesOf, contains, overlaps, parseRange, rangeToRef, refOf } from './grid.js';
 import { remainingEdges } from './cells.js';
 import { NS, anchorXml, newPictureXml, newShapeXml } from './shape-xml.js';
 
@@ -25,12 +25,12 @@ const argb = (css) => `FF${css.slice(1).toUpperCase()}`;
 export function exportNew(doc, zip) {
   const { sheet } = doc;
   const axes = axesOf(sheet);
-  const report = { kept: 0, edited: 0, cellsMoved: 0, toShape: 0, added: 0, deleted: 0, warnings: ['ほかのシート、数式、入力規則、印刷設定などは含みません。セルで描かれていた部品も図形になります。'] };
+  const report = { kept: 0, edited: 0, cellsMoved: 0, toShape: 0, added: 0, deleted: 0, omitted: 0, warnings: ['ほかのシート、数式、入力規則、印刷設定などは含みません。セルで描かれていた部品も図形になります。'] };
   const places = new Map();
 
   const taken = doc.taken.map(parseRange);
   const cells = new Map();
-  const merges = [];
+  const merges = sheet.merges.filter((m) => !taken.some((g) => overlaps(g, m))).map(rangeToRef);
   const at = (r, c) => {
     const key = `${r},${c}`;
     if (!cells.has(key)) cells.set(key, { r, c, border: {} });
@@ -38,7 +38,6 @@ export function exportNew(doc, zip) {
   };
   for (const c of sheet.cells) {
     if (taken.some((g) => contains(g, c.r, c.c))) continue;
-    if (c.rs * c.cs > 1) merges.push(rangeToRef({ r1: c.r, c1: c.c, r2: c.r + c.rs - 1, c2: c.c + c.cs - 1 }));
     for (let r = 0; r < c.rs; r++) for (let k = 0; k < c.cs; k++) at(c.r + r, c.c + k).style = c;
     at(c.r, c.c).text = c.text;
   }
@@ -73,7 +72,8 @@ export function exportNew(doc, zip) {
   let id = 1;
   const shapes = doc.objects.filter((o) => {
     if (o.locked) {
-      if (!o.hidden) { report.deleted++; report.warnings.push(`${o.text}は、新しいブックには含みません。`); }
+      report.omitted++;
+      report.warnings.push(`${o.text}は、新しいブックには含みません。`);
       return false;
     }
     if (o.approx) report.warnings.push('四角で代用表示している図形は、四角として書き出しました。');

@@ -6,6 +6,7 @@ openpyxl でセルを作り、図形は Excel が書き出す形にならって 
 """
 import io
 import re
+import struct
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from openpyxl.utils import get_column_letter
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / 'samples'
+FIXTURES = OUT.parent / 'fixtures'
 PX = 9525
 CELL = 20  # 方眼1マス（px）
 THIN, MEDIUM = Side(style='thin', color='FF404040'), Side(style='medium', color='FF000000')
@@ -74,7 +76,7 @@ def room(ws, r1, c1, r2, c2):
         ws.cell(r, c2).border = Border(right=MEDIUM)
 
 
-def save(wb, name, drawing=None):
+def save(wb, name, drawing=None, out=OUT):
     """drawing: 図面のXMLを差し込む関数。日付などを固定して、毎回同じ内容にする"""
     buf = io.BytesIO()
     wb.save(buf)
@@ -87,7 +89,7 @@ def save(wb, name, drawing=None):
     files['xl/worksheets/sheet1.xml'] = re.sub(r'(</f>)<v\s*/>|(</f>)<v></v>', '</f><v>12</v>', sheet).encode()
     core = files['docProps/core.xml'].decode()
     files['docProps/core.xml'] = re.sub(r'\d{4}-\d\d-\d\dT[\d:]+Z', '2026-01-01T00:00:00Z', core).encode()
-    with zipfile.ZipFile(OUT / name, 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out / name, 'w', zipfile.ZIP_DEFLATED) as z:
         for n, data in files.items():
             z.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
 
@@ -206,20 +208,22 @@ def shape_layout():
     return out
 
 
+def with_drawing(files, shapes):
+    """図形のないシートに図面を加える"""
+    files['xl/drawings/drawing1.xml'] = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr {NS}>{"".join(shapes)}</xdr:wsDr>'.encode()
+    types = files['[Content_Types].xml'].decode()
+    files['[Content_Types].xml'] = types.replace('</Types>', '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>').encode()
+    files['xl/worksheets/_rels/sheet1.xml.rels'] = b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>'
+    sheet = files['xl/worksheets/sheet1.xml'].decode()
+    files['xl/worksheets/sheet1.xml'] = sheet.replace('</worksheet>', '<drawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></worksheet>').encode()
+
+
 def make_shapes():
     wb, ws = book('配置図', 44, 32)
     ws['AD30'] = '※ 図形で描いた見本です'
     extra_sheets(wb)
 
-    def add(files):
-        files['xl/drawings/drawing1.xml'] = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr {NS}>{"".join(shape_layout())}</xdr:wsDr>'.encode()
-        types = files['[Content_Types].xml'].decode()
-        files['[Content_Types].xml'] = types.replace('</Types>', '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>').encode()
-        files['xl/worksheets/_rels/sheet1.xml.rels'] = b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>'
-        sheet = files['xl/worksheets/sheet1.xml'].decode()
-        files['xl/worksheets/sheet1.xml'] = sheet.replace('</worksheet>', '<drawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></worksheet>').encode()
-
-    save(wb, 'shapes.xlsx', add)
+    save(wb, 'shapes.xlsx', lambda files: with_drawing(files, shape_layout()))
 
 
 # ---- 3. 混在方式 --------------------------------------------------------------
@@ -271,8 +275,51 @@ def make_mixed():
     save(wb, 'mixed.xlsx', add)
 
 
+# ---- 境界条件（回帰テスト用。公開しない） ----------------------------------------
+def make_edge():
+    wb, ws = book('境界条件', 44, 32)
+    room(ws, 3, 2, 30, 43)
+    box(ws, 'F6:J8')      # 文字も塗りもない、罫線だけの結合セル（空席）
+    box(ws, 'K6:O8')      # その隣の空席
+    box(ws, 'F9:J11', '職員01', 'FFF2CC')
+    ws.merge_cells('X6:AB8')  # 罫線もない結合セル
+    extra_sheets(wb)
+
+    def group(i, x, y, inner, flip=''):
+        w, h = 160, 100
+        return anchor(x, y, w, h, (
+            f'<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="{i}" name="グループ化 {i}"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm{flip}>'
+            f'<a:off x="{x * PX}" y="{y * PX}"/><a:ext cx="{w * PX}" cy="{h * PX}"/><a:chOff x="{x * PX}" y="{y * PX}"/><a:chExt cx="{w * PX}" cy="{h * PX}"/>'
+            f'</a:xfrm></xdr:grpSpPr>{inner}</xdr:grpSp>'))
+
+    def desk(i, x, y, text):
+        return sp(i, '机', x, y, 100, 60, fill=srgb('F8CBAD'), text=text)
+
+    hidden = sp(13, '非表示', 120, 340, 40, 30, text='非表示の架空データ').replace('name="非表示 12"', 'name="非表示 12" hidden="1"')
+    emf = (f'<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="23" name="図 22"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/>'
+           f'<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="{420 * PX}" y="{340 * PX}"/><a:ext cx="{40 * PX}" cy="{30 * PX}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>')
+    shapes = [
+        group(11, 100, 280, desk(12, 100, 280, '非表示入り') + hidden),
+        group(21, 300, 280, desk(22, 300, 280, 'EMF入り') + emf),
+        group(31, 500, 280, desk(32, 500, 280, '反転'), ' flipH="1"'),
+        group(41, 100, 440, desk(42, 100, 440, '通常') + sp(43, '椅子', 220, 480, 30, 30, prst='ellipse', fill=srgb('A9D18E'))),
+    ]
+    # 何も描かない最小のEMF（ヘッダーと終端だけ）
+    header = struct.pack('<II4i4iIIIIHHIII2i2i', 1, 88, 0, 0, 1, 1, 0, 0, 100, 100, 0x464D4520, 0x10000, 108, 2, 1, 0, 0, 0, 0, 1920, 1080, 508, 286)
+    image = header + struct.pack('<5I', 14, 20, 0, 0, 20)
+
+    def add(files):
+        with_drawing(files, shapes)
+        files['xl/media/image1.emf'] = image
+        files['xl/drawings/_rels/drawing1.xml.rels'] = b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.emf"/></Relationships>'
+        files['[Content_Types].xml'] = files['[Content_Types].xml'].replace(b'<Default ', b'<Default Extension="emf" ContentType="image/x-emf"/><Default ', 1)
+
+    save(wb, 'edge.xlsx', add, FIXTURES)
+
+
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
     make_cells()
     make_shapes()
     make_mixed()
+    make_edge()

@@ -1,11 +1,13 @@
 // 出力したブックをもう一度読み込み、部品の位置・大きさ・回転・文字・色が画面と同じかを照合する。
+// 動かせない要素（グラフなど）は中身を照合できないため、checked には数えず、unchecked（残したもの）か
+// omitted（出力に含めていないもの）として分けて返す。残すはずの要素が減っていれば problems に入れる。
 import { openWorkbook } from './workbook.js';
 import { importSheet } from './import.js';
 import { kid, descendants } from './xml.js';
 import { parseRange } from './grid.js';
 import { partFromRange } from './cells.js';
 
-export function verifyExport(doc, { bytes, places, sheetName }, zip) {
+export function verifyExport(doc, { bytes, places, report, sheetName }, zip) {
   const wb = openWorkbook(bytes, zip);
   const base = importSheet(wb, sheetName ?? doc.source.sheetName);
   const byId = new Map();
@@ -24,7 +26,7 @@ export function verifyExport(doc, { bytes, places, sheetName }, zip) {
   let checked = 0;
   for (const o of doc.objects) {
     const place = places.get(o.id);
-    if (!place) continue;
+    if (!place || o.locked) continue;
     checked++;
     const got = place.type === 'cells' ? partFromRange(base.sheet, parseRange(place.ref)) : byId.get(place.id)?.shift();
     const wrong = !got ? '見つからない'
@@ -33,5 +35,9 @@ export function verifyExport(doc, { bytes, places, sheetName }, zip) {
           : got.text !== o.text ? '文字' : o.shape !== 'image' && got.fill !== o.fill ? '色' : null;
     if (wrong) problems.push({ id: o.id, name: (o.text || o.title || '名称なし').split('\n')[0], wrong });
   }
-  return { checked, problems };
+  const rest = doc.objects.filter((o) => o.locked || !places.has(o.id)).length;
+  if (report.omitted) return { checked, problems, unchecked: rest - report.omitted, omitted: report.omitted };
+  const kept = base.objects.filter((o) => o.locked).length;
+  if (kept !== doc.objects.filter((o) => o.locked).length) problems.push({ id: null, name: 'グラフなどの動かせない要素', wrong: '個数' });
+  return { checked, problems, unchecked: rest, omitted: 0 };
 }

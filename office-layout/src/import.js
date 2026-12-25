@@ -17,6 +17,7 @@ export function importSheet(wb, sheetName) {
   // テーブル・ピボットテーブルのセルを動かすとブックが壊れるおそれがあるため、部品にしない
   const excluded = rels.filter((r) => ['table', 'pivotTable'].includes(r.type) && wb.files[r.path])
     .map((r) => parseRange(wb.tree(r.path).attrs.ref ?? kid(wb.tree(r.path), 'location')?.attrs.ref)).filter(Boolean);
+  excluded.push(...read.farMerges); // 途中までしか読んでいない結合セルも、動かすと壊れるため除く
   const { regions, skipped } = findRegions(read, excluded);
   sheet.regions = regions;
 
@@ -25,7 +26,7 @@ export function importSheet(wb, sheetName) {
 
   if (skipped.shape) notes.push(`L字など四角でない範囲 ${skipped.shape} か所は、背景に残しています。「セル範囲を部品にする」で、四角に分けて部品にできます。`);
   if (skipped.formula) notes.push(`数式を含む範囲 ${skipped.formula} か所は、部品にせず背景に残しています。`);
-  if (skipped.table) notes.push('テーブル・ピボットテーブルの中は、部品にせず背景に残しています。');
+  if (skipped.table) notes.push('テーブル・ピボットテーブルや、読み取り範囲を超える結合セルの中は、部品にせず背景に残しています。');
   if (formulas.size) notes.push('このシートには数式があります。部品を動かしても、数式が参照するセルは変わりません。');
   const has = (local) => kids(root, local).length > 0;
   if (has('conditionalFormatting')) notes.push('条件付き書式は表示に反映していません。セルを動かしても、設定の範囲は変わりません。');
@@ -53,7 +54,7 @@ export function toDoc(base, refs, source) {
   const objects = base.objects.map((o) => ({ id: newId(), ...o }));
   // 文字のない大きな図形は、部屋の外枠や図面の下絵とみなして、最初は固定しておく（つかむと範囲選択ができないため）
   const [w, h] = [Math.max(...objects.map((o) => o.x + o.w), 1), Math.max(...objects.map((o) => o.y + o.h), 1)];
-  for (const o of objects) if (!o.locked && !o.text && o.w * o.h > (w * h) / 3) o.fixed = true;
+  for (const o of objects) if (!o.locked && !o.pinned && !o.text && o.w * o.h > (w * h) / 3) o.fixed = true;
   return {
     title: source ? source.sheetName : '',
     sheet: base.sheet,
@@ -69,7 +70,7 @@ export function toDoc(base, refs, source) {
 /** 白紙の配置図。1マス20pxの方眼 */
 export const blankDoc = () => ({
   title: '新しい配置図',
-  sheet: { cols: Array(60).fill(20), rows: Array(40).fill(20), defCol: 20, defRow: 20, cells: [], edges: {}, regions: [] },
+  sheet: { cols: Array(60).fill(20), rows: Array(40).fill(20), defCol: 20, defRow: 20, cells: [], merges: [], edges: {}, regions: [] },
   images: {}, objects: [], taken: [], source: null, notes: [],
 });
 
@@ -79,5 +80,5 @@ export function rangeProblem(base, g) {
     const [r, c] = key.split(',').map(Number);
     if (overlaps(g, { r1: r, c1: c, r2: r, c2: c })) return '数式を含む範囲は部品にできません。';
   }
-  return base.excluded.some((e) => overlaps(e, g)) ? 'テーブルの中は部品にできません。' : null;
+  return base.excluded.some((e) => overlaps(e, g)) ? 'テーブルや、読み取り範囲を超える結合セルの中は部品にできません。' : null;
 }

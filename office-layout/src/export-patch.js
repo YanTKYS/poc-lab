@@ -6,7 +6,7 @@
 import { parseXml, kid, kids, prefixOf, applyEdits, appendEdit, setAttrs, encode } from './xml.js';
 import { openWorkbook, relsPath } from './workbook.js';
 import { importSheet } from './import.js';
-import { anchorBox, axesOf, cellsIn, contains, overlaps, parseRange, rangeToRef, refOf, parseRef } from './grid.js';
+import { anchorBox, axesOf, cellsIn, contains, covers, overlaps, parseRange, rangeToRef, refOf, parseRef } from './grid.js';
 import { BORDER_PX, SIDES, partFromRange, rangeOfCell, remainingEdges, sideKeys, wallEdge } from './cells.js';
 import { NS, anchorXml, editLeafXml, moved, newShapeXml } from './shape-xml.js';
 
@@ -59,6 +59,11 @@ function patchCells(doc, wb, base, files, report, places, warn) {
   const present = new Set(doc.objects.filter((o) => o.src?.type === 'cells' && !o.src.copy).map((o) => o.src.ref));
   report.deleted += taken.filter((g) => !present.has(rangeToRef(g))).length;
   if (!plans.length && !vacated.length) return toShape;
+
+  // 結合セルの一部だけを動かすと、選んでいない部分まで壊れる。画面では起きないが、編集データが食い違う場合に備えて止める
+  if (vacated.some((g) => sheet.merges.some((m) => overlaps(g, m) && !covers(g, m)))) {
+    throw new Error('部品の範囲が、元のブックの結合セルと合いません。元のブックには反映できません。');
+  }
 
   const isVacated = (r, c) => vacated.some((g) => contains(g, r, c));
   const edges = remainingEdges(sheet, vacated);
@@ -366,6 +371,7 @@ function patchDrawing(doc, wb, base, files, report, places, warn, toShape) {
   for (const [g, keys] of groups) {
     const at = shapes.findIndex((o) => o.src?.key === keys[0] && !o.src.copy);
     if (keys.every((k, i) => { const o = shapes[at + i]; return o && !o.src?.copy && o.src?.key === k && same(before.get(k), o); })) intact.add(g);
+    else if (keys.some((k) => before.get(k).pinned)) throw new Error('解除すると壊れるグループの中身が、元のブックと違います。元のブックには反映できません。');
     else if (keys.some((k) => originals.has(k))) warn('中の部品を変えたグループは、グループを解除して1つずつの図形にしました。');
   }
 
@@ -393,7 +399,6 @@ function patchDrawing(doc, wb, base, files, report, places, warn, toShape) {
       continue;
     }
     if (o.locked) {
-      if (key.includes('/')) { report.deleted++; warn('グループを解除したため、中の未対応の要素は失われました。'); changed = true; continue; }
       chunks.push(src.slice(anchor.start, anchor.end));
       report.kept++;
       continue;

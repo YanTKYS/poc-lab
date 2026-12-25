@@ -1,7 +1,8 @@
 // セルと罫線で描かれた配置を読み、部品の候補を見つける。
 //
-// sheet = { cols, rows（px の配列）, defCol, defRow, cells, edges, regions }
+// sheet = { cols, rows（px の配列）, defCol, defRow, cells, merges, edges, regions }
 //   cells  : 値か塗りつぶしのあるセル。結合セルは1つにまとめる（rs, cs が行数・列数）
+//   merges : 結合セルの範囲。文字も塗りもないものを含む
 //   edges  : 罫線。'h:r:c' はセル(r,c)の上の線、'v:r:c' は左の線。隣り合うセルの指定を合わせたもの
 //   regions: 部品の候補になる、四角いセル範囲
 import { kid, kids, isTrue } from './xml.js';
@@ -55,7 +56,9 @@ export function readCells(wb, root, notes) {
       if (visible) used(r, c);
     }
   }
-  const merges = kids(kid(root, 'mergeCells'), 'mergeCell').map((m) => parseRange(m.attrs.ref)).filter((m) => m && m.r2 < LIMITS.rows && m.c2 < LIMITS.cols);
+  const allMerges = kids(kid(root, 'mergeCells'), 'mergeCell').map((m) => parseRange(m.attrs.ref)).filter(Boolean);
+  const merges = allMerges.filter((m) => m.r2 < LIMITS.rows && m.c2 < LIMITS.cols);
+  const farMerges = allMerges.filter((m) => !merges.includes(m)); // 読み取り範囲を超える結合。部品にしない
   for (const m of merges) if (byPos.has(`${m.r1},${m.c1}`)) used(m.r2, m.c2);
 
   const cols = Array(maxC + 1).fill(defCol);
@@ -106,8 +109,8 @@ export function readCells(wb, root, notes) {
   if (approx.rotation) notes.push(`斜め・横倒しの文字のセル ${approx.rotation} 個は、普通の横書きで表示しています。`);
   if (approx.diagonal) notes.push(`セルの斜め線（${approx.diagonal} 個）は表示していません。`);
 
-  const sheet = { cols, rows, defCol, defRow, cells, edges, regions: [] };
-  return { sheet, merges, mergeAt, formulas, byPos, size: { rows: maxR + 1, cols: maxC + 1 } };
+  const sheet = { cols, rows, defCol, defRow, cells, merges: allMerges, edges, regions: [] };
+  return { sheet, merges, farMerges, mergeAt, formulas, byPos, size: { rows: maxR + 1, cols: maxC + 1 } };
 }
 
 const isFloor = (fill) => !fill || fill === WHITE;
@@ -234,13 +237,12 @@ export function partFromRange(sheet, g) {
   };
 }
 
-/** 結合セルを途中で切らないように範囲を広げる */
+/** 結合セルを途中で切らないように範囲を広げる（空の結合セルも対象） */
 export function expandToMerges(sheet, range) {
   let g = { ...range };
   for (let changed = true; changed;) {
     changed = false;
-    for (const cell of sheet.cells) {
-      const m = rangeOfCell(cell);
+    for (const m of sheet.merges) {
       if (overlaps(g, m) && !covers(g, m)) {
         g = { r1: Math.min(g.r1, m.r1), c1: Math.min(g.c1, m.c1), r2: Math.max(g.r2, m.r2), c2: Math.max(g.c2, m.c2) };
         changed = true;

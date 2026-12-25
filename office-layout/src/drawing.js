@@ -142,7 +142,6 @@ export function readDrawing(wb, path, axes, notes) {
     const inner = xfrmBox(xfrm);
     const [ch, chExt] = [kid(xfrm, 'chOff')?.attrs ?? inner, kid(xfrm, 'chExt')?.attrs ?? { cx: inner.w, cy: inner.h }];
     const [sx, sy] = [outer.w / (Number(chExt.cx) || 1), outer.h / (Number(chExt.cy) || 1)];
-    if (isTrue(xfrm?.attrs.flipH) || isTrue(xfrm?.attrs.flipV)) tally('groupFlip');
     const [cx, cy] = [outer.x + outer.w / 2, outer.y + outer.h / 2];
     const t = (outerRot * Math.PI) / 180;
     return (b, rot) => {
@@ -172,7 +171,19 @@ export function readDrawing(wb, path, axes, notes) {
     const xfrm = node.local === 'grpSp' ? kid(node, 'grpSpPr', 'xfrm') : kid(node, 'spPr', 'xfrm');
     const rot = Number(xfrm?.attrs.rot ?? 0) / 60000;
     const box = anchorBox({ ...rect, rot }); // 幅と高さの入れ替えは、2回行うと元に戻る
-    if (node.local === 'grpSp') readGroup(node, groupPlacer(node, box, rot), String(i), `g${i}`);
+    if (node.local === 'grpSp') {
+      const first = objects.length;
+      readGroup(node, groupPlacer(node, box, rot), String(i), `g${i}`);
+      // グループを解除すると中身が失われたり、位置や色が変わったりするものは、グループごと動かせないようにする
+      const inner = [node, ...descendants(node, 'grpSp')];
+      const flipped = inner.some((g) => { const a = kid(g, 'grpSpPr', 'xfrm')?.attrs ?? {}; return isTrue(a.flipH) || isTrue(a.flipV); });
+      const members = objects.slice(first);
+      if (flipped) tally('groupFlip');
+      if (flipped || members.some((o) => o.locked) || [...descendants(node, 'grpFill')].length) {
+        tally('pinned');
+        for (const o of members) o.pinned = true;
+      }
+    }
     else objects.push(readLeaf(node, box, rot, src));
   });
   for (const o of objects) for (const k of ['x', 'y', 'w', 'h']) o[k] = round(o[k]);
@@ -187,6 +198,7 @@ export function readDrawing(wb, path, axes, notes) {
   say('arrow', (n) => `矢印の付いた線 ${n} 本は、矢印なしで表示しています。`);
   say('vert', (n) => `横倒しの文字の図形 ${n} 個は、普通の横書きで表示しています。`);
   say('crop', (n) => `トリミングした画像 ${n} 個は、トリミング前の全体を縮めて表示しています。`);
+  say('pinned', (n) => `グループ ${n} 個は、扱えない要素や設定を含むため、グループごと動かせません。元のブックに反映する出力では、そのまま残ります。`);
   say('groupFlip', (n) => `反転したグループ ${n} 個は、反転を再現していません。`);
   return { objects, images };
 }

@@ -46,7 +46,7 @@ function object(o) {
     id: text(o.id, 60), shape: oneOf(o.shape, SHAPES), x: number(o.x), y: number(o.y), w: number(o.w, 0), h: number(o.h, 0), rot: number(o.rot, 0, 360),
     ...style(o), stroke: color(o.stroke), sw: number(o.sw, 0, 100), src,
     ...(o.title && { title: text(o.title) }), ...(o.group && { group: text(o.group, 60) }), ...(o.img && { img: text(o.img, 300) }),
-    ...(o.approx && { approx: text(o.approx, 100) }), ...(o.flip && { flip: true }), ...(o.locked && { locked: true }), ...(o.fixed && { fixed: true }), ...(o.hidden && { hidden: true }),
+    ...(o.approx && { approx: text(o.approx, 100) }), ...(o.flip && { flip: true }), ...(o.locked && { locked: true }), ...(o.fixed && { fixed: true }), ...(o.pinned && { pinned: true }), ...(o.hidden && { hidden: true }),
   };
 }
 
@@ -66,7 +66,7 @@ export function loadProject(json) {
       title: text(d.title), images,
       sheet: {
         cols: sizes(d.sheet.cols), rows: sizes(d.sheet.rows), defCol: number(d.sheet.defCol, 0, 5000), defRow: number(d.sheet.defRow, 0, 5000), edges,
-        regions: list(d.sheet.regions, 200000).map(range),
+        regions: list(d.sheet.regions, 200000).map(range), merges: list(d.sheet.merges, 200000).map((g) => { const m = range(g); return m.r1 <= m.r2 && m.c1 <= m.c2 ? m : bad(); }),
         cells: list(d.sheet.cells, 200000).map((c) => ({ r: number(c.r, 0), c: number(c.c, 0), rs: number(c.rs, 1), cs: number(c.cs, 1), ...style({ ...c, text: c.text }) })),
       },
       objects: list(d.objects, 20000).map(object),

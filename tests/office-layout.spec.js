@@ -96,7 +96,7 @@ base.describe('変換', () => {
       const out = exportPatched(doc, zip);
       expect(out.report).toMatchObject({ cellsMoved: 7, edited: 3, toShape: 1, deleted: 1 });
       expect(out.report.warnings.join()).toMatch(/セルの境目に合わない.*PC-002.*数式/);
-      expect(verifyExport(doc, out, zip)).toEqual({ checked: 19, problems: [] });
+      expect(verifyExport(doc, out, zip)).toEqual({ checked: 19, problems: [], unchecked: 0, omitted: 0 });
 
       // 動かした先も結合セルのままで、もう一度読むと候補になる。元の場所には何も残らない
       const again = importSheet(openWorkbook(out.bytes, zip), '執務室');
@@ -121,7 +121,7 @@ base.describe('変換', () => {
       const o = find(doc, '職員02');
       doc.objects.push({ ...o, id: newId(), y: 400, text: '職員07', src: { ...o.src, copy: true } });
       const out = exportPatched(doc, zip);
-      expect(verifyExport(doc, out, zip)).toEqual({ checked: 24, problems: [] });
+      expect(verifyExport(doc, out, zip)).toEqual({ checked: 24, problems: [], unchecked: 0, omitted: 0 });
       expect(changedParts(doc.source.bytes, out.bytes)).toEqual(['xl/drawings/drawing1.xml']);
       const xml = strFromU8(unzipSync(out.bytes)['xl/drawings/drawing1.xml']);
       expect(xml).toContain('prst="cloud"'); // 代用表示の図形は、元の形のまま
@@ -140,14 +140,50 @@ base.describe('変換', () => {
     find(doc, '打合せ場所').text = '相談場所';
     doc.objects.push({ id: newId(), title: 'プリンタ', shape: 'roundRect', x: 500, y: 300, w: 60, h: 40, rot: 0, text: 'プリンタ', fill: '#d9d9d9', stroke: '#404040', sw: 1, size: 12, bold: false, color: '#000000', align: 'center', valign: 'middle', vertical: false, wrap: true, src: null });
     const patched = exportPatched(doc, zip);
-    expect(verifyExport(doc, patched, zip)).toEqual({ checked: 16, problems: [] });
+    expect(verifyExport(doc, patched, zip)).toEqual({ checked: 16, problems: [], unchecked: 1, omitted: 0 });
     const parts = changedParts(doc.source.bytes, patched.bytes);
     expect(parts.filter((n) => /chart|media/.test(n))).toEqual([]);
     expect(strFromU8(unzipSync(patched.bytes)['xl/drawings/drawing1.xml'])).toContain('graphicFrame');
 
     const fresh = exportNew(doc, zip);
-    expect(verifyExport(doc, fresh, zip)).toEqual({ checked: 16, problems: [] });
+    expect(verifyExport(doc, fresh, zip)).toEqual({ checked: 16, problems: [], unchecked: 0, omitted: 1 });
     expect(fresh.report.warnings.join()).toMatch(/ほかのシート.*グラフ/);
+  });
+
+  base('グループ：扱えない要素を含むものは動かせず、元のブックにそのまま残る', async () => {
+    const { doc, result } = await load('fixtures/edge.xlsx');
+    expect(result.notes.join()).toContain('グループ 3 個は、扱えない要素や設定を含むため');
+    expect(doc.objects.filter((o) => o.pinned && o.text).map((o) => o.text)).toEqual(expect.arrayContaining(['非表示入り', 'EMF入り', '反転']));
+    expect(find(doc, '通常').pinned).toBeUndefined();
+
+    // 通常のグループは、これまでどおり中の部品を動かせる
+    find(doc, '通常').x += 200;
+    const out = exportPatched(doc, zip);
+    expect(verifyExport(doc, out, zip)).toEqual({ checked: 8, problems: [], unchecked: 2, omitted: 0 });
+    const xml = (bytes) => strFromU8(unzipSync(bytes)['xl/drawings/drawing1.xml']);
+    const anchors = (bytes) => xml(bytes).match(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g);
+    expect(anchors(out.bytes).slice(0, 3)).toEqual(anchors(doc.source.bytes).slice(0, 3));
+    expect(xml(out.bytes).match(/<xdr:grpSp>/g)).toHaveLength(3);
+
+    // 新しいブックには入らない要素を、照合の結果と分けて数える
+    const fresh = exportNew(doc, zip);
+    expect(verifyExport(doc, fresh, zip)).toEqual({ checked: 8, problems: [], unchecked: 0, omitted: 2 });
+
+    // 編集データが書き換えられていても、欠けたブックは作らない
+    find(doc, '非表示入り').x += 20;
+    expect(() => exportPatched(doc, zip)).toThrow('元のブックには反映できません');
+  });
+
+  base('結合セル：一部だけを部品にした編集データは、元のブックに反映しない', async () => {
+    const { doc } = await load('fixtures/edge.xlsx');
+    const back = loadProject(saveProject(doc, true));
+    expect(back.sheet.merges).toEqual(doc.sheet.merges);
+    expect(back.sheet.merges.map(rangeToRef)).toEqual(expect.arrayContaining(['F6:J8', 'X6:AB8']));
+    expect(openWorkbook(exportNew({ ...doc, taken: [], objects: [] }, zip).bytes, zip).text('xl/worksheets/sheet1.xml')).toContain('ref="F6:J8"');
+    back.taken = back.taken.map((r) => (r === 'F6:J8' ? 'F6:G7' : r));
+    back.objects.find((o) => o.src?.ref === 'F6:J8').src.ref = 'F6:G7';
+    back.objects.find((o) => o.src?.ref === 'F6:G7').x += 400;
+    expect(() => exportPatched(back, zip)).toThrow('結合セルと合いません');
   });
 
   base('編集データ：往復で内容が変わらない。不正な値は受け付けない', async () => {
@@ -259,13 +295,23 @@ test('画面：見本を読み込み、机の島を動かして名称を変え�
   await dragBy(page, { x: origin.x + 665, y: origin.y + 265 }, 50, 20);
   await expect(page.getByLabel('名称（改行できます）')).toHaveValue('打合せ机');
 
+  // 元のブックは、選んだときだけ編集データに入る
+  await expect(page.getByLabel('元のブックも一緒に保存する')).not.toBeChecked();
+  const light = await save(page, '編集データを保存');
+  expect(JSON.parse(strFromU8(light.bytes)).source.data).toBeNull();
+  await expect(page.locator('#result')).toContainText('元のExcelには反映できません');
+  await page.getByLabel('元のブックも一緒に保存する').check();
   const json = await save(page, '編集データを保存');
+  await expect(page.locator('#result')).toContainText('非表示シートを含む');
+  await page.getByRole('button', { name: '最初の画面へ戻る' }).click();
+  await page.getByLabel('編集データを開く').setInputFiles(light.path);
+  await expect(page.getByRole('button', { name: 'Excel（元のブックに反映）' })).toBeDisabled();
   await page.getByRole('button', { name: '最初の画面へ戻る' }).click();
   await page.getByLabel('編集データを開く').setInputFiles(json.path);
   await expect(part(page, '課長席')).toBeVisible();
 
   const xlsx = await save(page, 'Excel（元のブックに反映）');
-  await expect(page.locator('#result')).toContainText('20個すべての位置・文字・色が画面と一致');
+  await expect(page.locator('#result')).toContainText('照合した部品 20個は、');
   const again = importSheet(openWorkbook(xlsx.bytes, zip), '執務室');
   expect(again.sheet.cells.find((c) => c.text === '課長席')).toBeTruthy();
   expect(again.candidates.map((c) => c.ref)).toContain('V7:Z9');
@@ -306,7 +352,7 @@ test('画面：拡大中も正しく動き、図形の回転・複製・削除�
   const png = await save(page, 'PNG');
   expect([...png.bytes.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   await save(page, 'Excel（元のブックに反映）');
-  await expect(page.locator('#result')).toContainText('23個すべての位置・文字・色が画面と一致');
+  await expect(page.locator('#result')).toContainText('照合した部品 23個は、');
 });
 
 test('画面：白紙から作って新しいExcelに出力する。開けないファイルは理由を示す', async ({ page }) => {
@@ -317,6 +363,56 @@ test('画面：白紙から作って新しいExcelに出力する。開けない
   for (const name of ['机', '椅子', 'PC', 'プリンタ', '棚', '四角', '文字']) await page.locator('#palette').getByRole('button', { name, exact: true }).click();
   await page.getByLabel('名称（改行できます）').fill('出入口');
   const { bytes } = await save(page, 'Excel（新しいブック）');
-  await expect(page.locator('#result')).toContainText('7個すべての位置・文字・色が画面と一致');
+  await expect(page.locator('#result')).toContainText('照合した部品 7個は、');
   expect(importSheet(openWorkbook(bytes, zip), '新しい配置図').objects.map((o) => o.text)).toEqual(['机', '', 'PC', 'プリンタ', '棚', '', '出入口']);
+});
+
+test('画面：罫線だけの空の結合セルは、一部を指定しても全体が部品になる（保存・再読込の後も）', async ({ page }) => {
+  const edge = await readFile(new URL('fixtures/edge.xlsx', dir));
+  await page.getByLabel('Excelファイルを開く').setInputFiles({ name: 'edge.xlsx', mimeType: 'application/octet-stream', buffer: edge });
+  await page.getByRole('button', { name: 'すべて外す' }).click();
+  await page.getByRole('button', { name: 'この内容で編集を始める' }).click();
+  await page.getByLabel('元のブックも一緒に保存する').check();
+  const json = await save(page, '編集データを保存');
+  await page.getByRole('button', { name: '最初の画面へ戻る' }).click();
+  await page.getByLabel('編集データを開く').setInputFiles(json.path);
+
+  const canvas = async (x, y) => { const b = await page.locator('#canvas').boundingBox(); return { x: b.x + x, y: b.y + y }; };
+  const pick = async (x, y) => {
+    await page.getByRole('button', { name: 'セル範囲を部品にする' }).click();
+    await dragBy(page, await canvas(x, y), 25, 5); // 結合（5列×3行）のうち2列だけ
+    await expect(page.locator('#selection-note')).toContainText('セルの部品');
+  };
+  const merges = async () => {
+    const { bytes } = await save(page, 'Excel（元のブックに反映）');
+    await expect(page.locator('#result .ok')).toBeVisible();
+    const { read: r, sheet } = importSheet(openWorkbook(bytes, zip), '境界条件');
+    return { refs: r.merges.map(rangeToRef).sort(), sheet };
+  };
+
+  // 移動：結合全体が動き、隣の空席と下の机は変わらない
+  await pick(125, 125);
+  await expect(page.getByLabel('幅（mm）')).toHaveValue('26.5');
+  await dragBy(page, await canvas(150, 130), 400, 320);
+  const moved = await merges();
+  expect(moved.refs).toEqual(['F9:J11', 'K6:O8', 'X6:AB8', 'Z22:AD24']);
+  expect(moved.sheet.edges['v:5:10']).toBeTruthy(); // 隣と共有していた線
+  expect(moved.sheet.edges['h:5:6']).toBeUndefined();
+  expect(moved.sheet.edges['h:21:26']).toBeTruthy();
+
+  // 削除：罫線のない結合セルも、全体が対象になる
+  await pick(465, 105);
+  await page.locator('#canvas-box').press('Delete');
+  expect((await merges()).refs).toEqual(['F9:J11', 'K6:O8', 'Z22:AD24']);
+});
+
+test('画面：扱えない要素を含むグループは、押すと理由を示して動かない', async ({ page }) => {
+  const edge = await readFile(new URL('fixtures/edge.xlsx', dir));
+  await page.getByLabel('Excelファイルを開く').setInputFiles({ name: 'edge.xlsx', mimeType: 'application/octet-stream', buffer: edge });
+  await page.getByRole('button', { name: 'この内容で編集を始める' }).click();
+  const before = await center(part(page, '非表示入り'));
+  await dragBy(page, before, 60, 40);
+  expect(await center(part(page, '非表示入り'))).toEqual(before);
+  await page.mouse.click(before.x, before.y);
+  await expect(page.locator('#selection-note')).toContainText('グループのため、動かせません');
 });
