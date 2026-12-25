@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src blob: data:; connect-src 'self'; worker-src 'self'; font-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+  <title>現場見取図・写真台帳（PoC）</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>現場見取図・写真台帳 <small>PoC・検証用</small></h1>
+    <div class="group">
+      <button id="new">新規</button>
+      <button id="open">作業ファイルを開く</button>
+      <button id="save" title="Ctrl+S">作業ファイルを保存</button>
+      <span id="dirty" role="status">未保存の変更があります</span>
+    </div>
+    <div class="group">
+      <button id="undo" title="Ctrl+Z">元に戻す</button>
+      <button id="redo" title="Ctrl+Y">やり直す</button>
+    </div>
+    <div class="group">
+      <label>見本 <select id="sample"><option value="">選ぶ…</option><option value="road">道路の損傷（架空）</option><option value="facility">施設の修繕（架空）</option></select></label>
+    </div>
+    <button id="output" class="primary">出力（Word・Excel・印刷）…</button>
+  </header>
+
+  <section id="info" aria-label="件名など">
+    <label class="wide">件名 <input id="info-title" maxlength="200"></label>
+    <label class="wide">場所 <input id="info-site" maxlength="200"></label>
+    <label>作成日 <input id="info-date" type="date" max="9999-12-31"></label>
+    <label>作成 <input id="info-author" maxlength="200" placeholder="所属・氏名（任意）"></label>
+  </section>
+
+  <main>
+    <section id="diagram-pane" aria-label="図面">
+      <div class="bar">
+        <span id="tabs" role="tablist" aria-label="図面の切替え"></span>
+        <button id="add-sheet" title="階や場所ごとに図面を分けるとき">＋図面</button>
+        <span class="sep"></span>
+        <button id="load-bg">図面・地図を取り込む</button>
+        <label>用紙 <select id="orient"><option value="landscape">A4横</option><option value="portrait">A4縦</option></select></label>
+        <span class="spring"></span>
+        <button id="zoom-out" aria-label="縮小表示">－</button><button id="zoom-in" aria-label="拡大表示">＋</button><button id="zoom-fit">全体</button>
+      </div>
+      <div class="bar" id="tools" role="toolbar" aria-label="描く">
+        <button data-tool="select">選ぶ・動かす</button>
+        <button data-tool="pan">表示を動かす</button>
+        <span class="sep"></span>
+        <button data-tool="damage">損傷箇所の囲み</button>
+        <button data-tool="line">線</button>
+        <button data-tool="arrow">矢印</button>
+        <button data-tool="rect">四角</button>
+        <button data-tool="ellipse">円</button>
+        <button data-tool="text">文字</button>
+        <span class="sep"></span>
+        <label><input type="checkbox" id="north"> 方位</label>
+        <label><input type="checkbox" id="legend"> 凡例</label>
+        <label>番号の大きさ <select id="pin-size"><option value="5">小</option><option value="7">中</option><option value="9">大</option></select></label>
+      </div>
+      <div class="bar" id="props" aria-label="選んだものの設定"></div>
+      <div id="placing" hidden></div>
+      <div id="canvas-wrap">
+        <svg id="canvas" role="application" aria-label="図面の編集領域" tabindex="0"></svg>
+      </div>
+    </section>
+
+    <section id="photo-pane" aria-label="写真一覧">
+      <div class="bar">
+        <button id="add-photos" class="primary">写真を登録</button>
+        <button id="place-all">未配置を順に指定</button>
+        <span id="photo-count" role="status"></span>
+      </div>
+      <div class="bar small">
+        <label title="番号を並び順に合わせて振り直します"><input type="checkbox" id="auto-number"> 並び順で自動採番</label>
+        <label>開始番号 <input id="start-number" type="number" min="0" max="9999"></label>
+        <button id="sort-date">撮影日順</button>
+        <label title="JPEGに記録された撮影日だけを読みます。位置情報は読みません。"><input type="checkbox" id="read-date" checked> 登録時に撮影日を読む</label>
+      </div>
+      <ol id="photos"></ol>
+      <p id="empty">「写真を登録」を押すか、ここに写真（JPEG・PNG）をまとめてドロップしてください。図面を使わず、写真台帳だけを作ることもできます。</p>
+      <datalist id="places"></datalist>
+    </section>
+  </main>
+  <footer>
+    <div id="message" role="status" aria-live="polite"></div>
+    <span>写真・入力内容はこの端末の中だけで処理し、送信も自動保存もしません。残すには「作業ファイルを保存」を使ってください。</span>
+  </footer>
+</div>
+
+<dialog id="output-dialog" aria-labelledby="output-title">
+  <h2 id="output-title">出力</h2>
+  <div class="grid">
+    <label>出力するもの <select id="o-target"><option value="both">撮影位置図と写真台帳</option><option value="diagram">撮影位置図だけ</option><option value="ledger">写真台帳だけ</option></select></label>
+    <label>写真台帳 <select id="o-per"><option value="3">1ページ3枚</option><option value="2">1ページ2枚</option></select></label>
+    <label>写真の画質 <select id="o-quality"><option value="light">軽い（長辺1000画素）</option><option value="standard">標準（長辺1600画素）</option><option value="high">高画質（長辺2560画素）</option></select></label>
+    <label>Word・Excelの図面 <select id="o-diagram"><option value="shapes">番号や矢印を編集できる図形</option><option value="image">1枚の画像（見た目を固定）</option></select></label>
+  </div>
+  <ul id="review"></ul>
+  <div class="group">
+    <button id="out-docx" class="primary">Word（.docx）</button>
+    <button id="out-xlsx" class="primary">Excel（.xlsx）</button>
+    <button id="out-print">印刷・PDF保存</button>
+  </div>
+  <div class="group">
+    <span>表示中の図面を画像で：</span>
+    <button id="out-png">PNG</button>
+    <button id="out-svg">SVG</button>
+  </div>
+  <div id="out-result" role="status" aria-live="polite"></div>
+  <p class="note">出力したファイルと作業ファイルには、写真・氏名・場所などの情報がそのまま入ります。保管や送付の際は取扱いに注意してください。写真の位置情報（GPS）や機種名は、取り込み時に取り除いています。写真の原本は別に保管してください。</p>
+  <div class="end"><button id="out-close">閉じる</button></div>
+</dialog>
+
+<dialog id="pdf-dialog" aria-labelledby="pdf-title">
+  <h2 id="pdf-title">PDFのページを選ぶ</h2>
+  <label>取り込むページ <input id="pdf-page" type="number" min="1" value="1"> <span id="pdf-total"></span></label>
+  <div class="end"><button id="pdf-cancel">やめる</button><button id="pdf-ok" class="primary">取り込む</button></div>
+</dialog>
+
+<input type="file" id="file-photos" accept="image/jpeg,image/png" multiple hidden>
+<input type="file" id="file-bg" accept="image/jpeg,image/png,application/pdf" hidden>
+<input type="file" id="file-work" accept=".zip,application/zip" hidden>
+<div id="print"></div>
+</body>
+</html>

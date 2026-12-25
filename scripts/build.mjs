@@ -92,4 +92,19 @@ for (const f of await readdir(path.join(pdfjs, 'cmaps'))) {
   if (f.endsWith('.bcmap')) await cp(path.join(pdfjs, 'cmaps', f), path.join(adVendor, 'cmaps', f.replace(/\.bcmap$/, '.bin')));
 }
 
+// field-photo-report: 画面・処理・架空のサンプルと、fflate・PDF.js を配置する。検証用の道具は公開しない。
+const fp = path.join(root, 'field-photo-report');
+const fpVendor = path.join(dist, 'field-photo-report', 'vendor');
+await mkdir(path.join(fpVendor, 'pdfjs'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(fp, f), path.join(dist, 'field-photo-report', f), { recursive: true });
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(fpVendor, 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(fpVendor, 'LICENSE-fflate.txt'));
+await cp(path.join(pdfjs, 'LICENSE'), path.join(fpVendor, 'LICENSE-pdfjs.txt'));
+for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build', `${f}.min.mjs`), path.join(fpVendor, 'pdfjs', `${f}.min.js`));
+// 日本語の文字対応表と標準フォント。IIS が既定で配信しない拡張子には .bin を付ける
+for (const d of ['cmaps', 'standard_fonts']) {
+  await mkdir(path.join(fpVendor, 'pdfjs', d), { recursive: true });
+  for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(fpVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
+}
+
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

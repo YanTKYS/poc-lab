@@ -15,6 +15,7 @@
 | 執務室レイアウト作成 | [`office-layout/`](office-layout/README.md) | Excelの座席表・配置図（セル・図形・混在）を部品として読み込み、動かして元のブックへ書き戻せるかを検証する | 条件付きで実用化可能（Excel実機・実際の配置図は未確認） |
 | 事故状況見取図 | [`accident-diagram/`](accident-diagram/README.md) | 公用車事故などの報告に添える見取図を、道路・車両・矢印の部品で作り、PNG・SVG・印刷用に出力する | 条件付きで実用化可能（Windows・IIS・Office実機と職員による評価は未確認） |
 | 相続関係説明図 | [`inheritance-diagram/`](inheritance-diagram/README.md) | 人物と親族関係の登録から関係図を自動で作り、手で直して、印刷・PDF・PNG・SVG・編集可能なPPTXに出す（相続人の判定はしない） | 条件付き（自動テストと Linux の Chromium で確認。Windows・PowerPoint・閉域IIS は未確認、法務局の様式の原本も未照合） |
+| 現場見取図・写真台帳 | [`field-photo-report/`](field-photo-report/README.md) | 図面に撮影位置と方向を記入し、写真台帳と一緒に、編集できるWord・Excelや、PDF・画像へ出力できるかを検証する | 条件付きで実用化可能（Word／Excel実機・実際の様式は未確認） |
 
 ## 方針
 
@@ -36,6 +37,7 @@ family-support-diagram/ 家族・支援関係図PoC（依存ライブラリな�
 office-layout/          執務室レイアウトPoC（検証用の道具と fixtures は非公開）
 accident-diagram/       事故状況見取図PoC（背景PDFの描画に PDF.js を同梱。README.md に参照様式・検証結果）
 inheritance-diagram/    相続関係説明図PoC（依存ライブラリなし。README.md に仕様・検証結果）
+field-photo-report/     現場見取図・写真台帳PoC（検証用の道具は非公開）
 scripts/build.mjs       dist/ へ静的ファイルを出力（ライブラリを vendor/ にコピー）
 scripts/serve.mjs       dist/ を /poc-lab/ のサブパスで配信するローカル確認用サーバー
 tests/                  Playwright による自動テスト
