@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>クロノロジー・対応経過図 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <div id="app">
+    <header class="chrome">
+      <p class="home"><a href="../">PoC Lab</a></p>
+      <h1>クロノロジー・対応経過図 PoC</h1>
+      <div class="bar" role="toolbar" aria-label="操作">
+        <button type="button" id="new">新規</button>
+        <button type="button" id="open">開く</button>
+        <button type="button" id="save" class="main">保存</button>
+        <span class="sep"></span>
+        <button type="button" id="undo">元に戻す</button>
+        <button type="button" id="redo">やり直す</button>
+        <span class="sep"></span>
+        <button type="button" id="import">Excel・CSVを取り込む</button>
+        <button type="button" id="output">出力・印刷</button>
+        <button type="button" id="present">大画面表示</button>
+        <span class="sep"></span>
+        <button type="button" id="cases">事案</button>
+        <button type="button" id="settings">設定</button>
+        <button type="button" id="history">履歴</button>
+        <label>見本 <select id="sample"><option value="">選ぶ</option></select></label>
+      </div>
+      <input type="file" id="file-open" accept=".json,application/json" hidden>
+      <input type="file" id="file-import" accept=".xlsx,.xlsm,.csv,.tsv,.txt" hidden>
+    </header>
+    <p class="note chrome"><strong>検証用の試作です。</strong>正式な記録システムではなく、避難情報などの判断もしません。入力内容は送信も自動保存もしないので、<strong>終わる前に「保存」してください。保存・出力したファイルには、入力した個人情報などが残ります。</strong></p>
+    <noscript>JavaScript を有効にしてください。</noscript>
+    <p id="message" role="status" aria-live="polite"></p>
+
+    <form id="quick" class="chrome" autocomplete="off"></form>
+
+    <div class="viewbar">
+      <strong id="p-title"></strong>
+      <div class="tabs" role="group" aria-label="表示の切り替え">
+        <button type="button" data-tab="list">時系列一覧</button>
+        <button type="button" data-tab="diagram">対応経過図</button>
+        <button type="button" data-tab="cases">事案別</button>
+      </div>
+      <label>日時の基準 <select id="axis"></select></label>
+      <label id="order-label">並び <select id="desc"><option value="">古い順</option><option value="1">新しい順</option></select></label>
+      <label class="check"><input type="checkbox" id="before"> 訂正前も表示</label>
+      <label class="check"><input type="checkbox" id="hide-cancelled"> 取消を隠す</label>
+      <span class="zoom"><button type="button" id="smaller" aria-label="文字を小さく">－</button><output id="zoom">100%</output><button type="button" id="larger" aria-label="文字を大きく">＋</button></span>
+      <button type="button" id="present-end" hidden>大画面表示を終わる</button>
+    </div>
+    <div id="filter" class="chrome" role="search" aria-label="絞り込み"></div>
+    <p id="count" aria-live="polite"></p>
+    <div id="picked" class="chrome" hidden></div>
+    <div id="diagram-tools" class="chrome" hidden></div>
+
+    <div class="layout">
+      <main id="view" tabindex="-1"></main>
+      <aside id="pane" class="chrome" aria-label="選んだ記録" hidden></aside>
+    </div>
+  </div>
+  <dialog id="dialog"></dialog>
+  <div id="lists"></div>
+  <div id="print"></div>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
