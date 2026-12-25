@@ -10,7 +10,7 @@
 | Flovia X検索接続 | [`flovia/`](flovia/README.md) | 状態応答・契約不一致の安全停止を記録。X投稿検索は未実施 | 検証終了・X提供終了につき採用見送り |
 | BeatAPI 無料テキストモデル比較 | [`beatapi/`](beatapi/README.md) | 許可済みの無料 3 モデルを手動 Actions で 1 つずつ要約・分類評価 | 3モデル初回実測済み・DeepSeekのみ簡易判定合格 |
 | 庁内照会・回答集約 | [`inquiry-workflow/`](inquiry-workflow/README.md) | ① 架空の原票Excelで、様式を保ったまま指定セルだけへ書き戻せるかを検証（[記録](inquiry-workflow/EXCEL.md)）② 割当て→回答→差戻し→集約→確認用Excel（ドラフト）出力を操作できるWeb試作（デモ専用） | ①条件付き採用（Excel実機は未確認）／②試作・評価待ち |
-| PDFスタンプ作成（Acrobat Reader用） | [`pdf-stamp/`](pdf-stamp/README.md) | 無償版 Acrobat Reader で使う収受印（当日／日付指定）と回覧印のスタンプPDFを、ブラウザだけで生成する | 生成・構造は自動テスト済み・Reader用スタンプの作成は利用者が報告・押印や印刷など個別の実機確認は未了 |
+| PDFスタンプ作成（Acrobat Reader用） | [`pdf-stamp/`](pdf-stamp/README.md) | 無償版 Acrobat Reader で使う収受印（当日／日付指定）、回覧印（役職名付き／氏名欄付き）、テキスト印のスタンプPDFを、ブラウザだけで生成する | 収受印・役職名付き回覧印は利用者の実機確認で成功（benri へ移植済み）／氏名欄付き回覧印・テキスト印は Reader実機未確認 |
 
 ## 方針
 

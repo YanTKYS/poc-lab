@@ -4,15 +4,33 @@ import {
   BAND_LINES, BASE_MM, BASE_PAGE, DATE_RECT, DATE_SIZE, INNER_ARCS, LINE, R_INNER, R_OUTER, arcToBezier, pageSize,
 } from './geometry.js';
 import { circulationLayout, circulationLines } from './circulation.js';
+import { nameTableLayout, nameTableLines } from './name-table.js';
 import { NO_DATE, autoScript, manualScript } from './stamp-scripts.js';
 
 const LABELS = {
   ja: { category: '収受印（PoC）', auto: '収受印（当日）', manual: '収受印（日付指定）' },
   en: { category: 'Receipt Stamp PoC', auto: 'Receipt (Today)', manual: 'Receipt (Select Date)' },
 };
-const CIRCULATION_LABELS = {
-  ja: { category: '回覧印（PoC）', name: '回覧印' },
-  en: { category: 'Circulation Stamp PoC', name: 'Circulation' },
+// 静的なスタンプ（1ページ）の名前。prefix は内部名、file はファイル名に使う
+const STATIC_STAMPS = {
+  circulation: {
+    prefix: 'PocCirculation',
+    file: 'poc-circulation-stamp',
+    ja: { category: '回覧印（PoC）', name: '回覧印' },
+    en: { category: 'Circulation Stamp PoC', name: 'Circulation' },
+  },
+  names: {
+    prefix: 'PocNameTable',
+    file: 'poc-name-circulation-stamp',
+    ja: { category: '氏名欄付き回覧印（PoC）', name: '回覧印（氏名欄付き）' },
+    en: { category: 'Name Circulation Stamp PoC', name: 'Circulation with Names' },
+  },
+  text: {
+    prefix: 'PocText',
+    file: 'poc-text-stamp',
+    ja: { category: 'テキスト印（PoC）', name: 'テキスト印' },
+    en: { category: 'Text Stamp PoC', name: 'Text' },
+  },
 };
 
 const num = (v) => String(Number(v.toFixed(3)));
@@ -146,37 +164,62 @@ export async function buildStampPdf(settings, mask) {
 }
 
 /**
- * 回覧印（1ページ）。日付などの自動入力がない静的なスタンプなので、フォームとJavaScriptは持たない。
- * @param {{items: {title: string, slots: number}[], heightMm: number, slotWidthMm: number, titleWidthMm: number,
- *   color: string, menuLang: 'ja'|'en'}} settings
- * @param mask 役職名だけを描いた1bit画像（buildStampPdf と同じ形式）
+ * 静的なスタンプ（1ページ）。日付などの自動入力がないので、フォームとJavaScriptは持たない。
+ * ページの寸法は印影の寸法と同じ。
+ * @param {{outer: object, inner: object}|null} lines 罫線（mm、PDFと同じく下から上への座標）。なければ文字だけ
  */
-export async function buildCirculationPdf(settings, mask) {
-  const { items, heightMm, slotWidthMm, titleWidthMm, color, menuLang } = settings;
-  const id = hashId(['circulation', items.map((i) => [i.title, i.slots]), heightMm, slotWidthMm, titleWidthMm, color, menuLang]);
-  const labels = CIRCULATION_LABELS[menuLang];
-  const layout = circulationLayout(settings);
-  const { outer, inner } = circulationLines(layout);
+async function buildStaticPdf(kind, id, { color, menuLang }, { widthMm, heightMm }, lines, mask) {
+  const { prefix, file, [menuLang]: labels } = STATIC_STAMPS[kind];
   const pt = (mm) => (mm * 72) / 25.4;
   const pts = (a) => nums(a.map(pt));
-  const page = pts([layout.widthMm, layout.heightMm]);
+  const page = pts([widthMm, heightMm]);
   const rgb = toRgb(color);
   const [w, h] = page.split(' ');
 
   const { objects, add, addStream } = objectList();
   // 1:Catalog 2:Info 3:Pages 4:ページ 5:印影 6:文字の画像
-  add(`<< /Type /Catalog /Pages 3 0 R /Names << /Pages << /Names [${textString(`#PocCirculation${id}=${labels.name}`)} 4 0 R] >> >> >>`);
+  add(`<< /Type /Catalog /Pages 3 0 R /Names << /Pages << /Names [${textString(`#${prefix}${id}=${labels.name}`)} 4 0 R] >> >> >>`);
   add(`<< /Title ${textString(labels.category)} >>`);
   add('<< /Type /Pages /Kids [4 0 R] /Count 1 >>');
   add(`<< /Type /Page /Parent 3 0 R /MediaBox [0 0 ${page}] /Resources << /XObject << /Text 6 0 R >> >> /Contents 5 0 R >>`);
-  // 線は上下対称なので、上下の向きを変換しなくてよい
   addStream('/Filter /FlateDecode', await deflate(encoder.encode([
     `${rgb} RG ${rgb} rg`,
-    `${pts([outer.width])} w ${pts(outer.rect)} re S`,
-    `${pts([inner.width])} w`,
-    ...inner.lines.map(([x1, y1, x2, y2]) => `${pts([x1, y1])} m ${pts([x2, y2])} l S`),
+    ...(lines ? [
+      `${pts([lines.outer.width])} w ${pts(lines.outer.rect)} re S`,
+      `${pts([lines.inner.width])} w`,
+      ...lines.inner.lines.map(([x1, y1, x2, y2]) => `${pts([x1, y1])} m ${pts([x2, y2])} l S`),
+    ] : []),
     `q ${w} 0 0 ${h} 0 0 cm /Text Do Q`,
   ].join('\n'))));
   addStream(maskDict(mask), await deflate(mask.bits));
-  return { bytes: serialize(objects), fileName: `poc-circulation-stamp-${id}.pdf` };
+  return { bytes: serialize(objects), fileName: `${file}-${id}.pdf` };
+}
+
+// 以下の mask は、文字だけを描いた1bit画像（buildStampPdf と同じ形式）
+
+/** 回覧印（役職名付き） */
+export function buildCirculationPdf(settings, mask) {
+  const { items, heightMm, slotWidthMm, titleWidthMm, color, menuLang } = settings;
+  const id = hashId(['circulation', items.map((i) => [i.title, i.slots]), heightMm, slotWidthMm, titleWidthMm, color, menuLang]);
+  const layout = circulationLayout(settings);
+  // 線は上下対称なので、上下の向きを変換しなくてよい
+  return buildStaticPdf('circulation', id, settings, layout, circulationLines(layout), mask);
+}
+
+/** 回覧印（氏名欄付き） */
+export function buildNameTablePdf(settings, mask) {
+  const { names, cellWidthMm, nameHeightMm, slotHeightMm, color, menuLang } = settings;
+  const id = hashId(['names', names, cellWidthMm, nameHeightMm, slotHeightMm, color, menuLang]);
+  const layout = nameTableLayout(settings);
+  const { outer, inner } = nameTableLines(layout);
+  const up = (y) => layout.heightMm - y;
+  const lines = inner.lines.map(([x1, y1, x2, y2]) => [x1, up(y1), x2, up(y2)]);
+  return buildStaticPdf('names', id, settings, layout, { outer, inner: { ...inner, lines } }, mask);
+}
+
+/** テキスト印（自由記入）。枠線はない */
+export function buildTextPdf(settings, mask) {
+  const { text, widthMm, heightMm, align, color, menuLang } = settings;
+  const id = hashId(['text', text, widthMm, heightMm, align, color, menuLang]);
+  return buildStaticPdf('text', id, settings, settings, null, mask);
 }

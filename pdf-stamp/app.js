@@ -2,13 +2,15 @@ import {
   BAND_LINES, BASE_PAGE, CENTER, DATE_RECT, DATE_SIZE, INNER_ARCS, LINE, R_INNER, R_OUTER,
 } from './geometry.js';
 import {
-  MAX_ITEMS, MAX_SLOTS, MAX_WIDTH_MM, MIN_TEXT_MM, circulationLayout, defaultItems, drawCirculation, drawTitles,
+  MAX_ITEMS, MAX_SLOTS, MAX_WIDTH_MM, MIN_TEXT_MM, TOO_SMALL_MM, circulationLayout, defaultItems, drawCirculation, drawTitles, strokeLines,
 } from './circulation.js';
-import { buildCirculationPdf, buildStampPdf } from './stamp-pdf.js';
+import { MAX_COLUMNS, MAX_ROWS, drawNames, nameTableLayout, nameTableLines } from './name-table.js';
+import { buildCirculationPdf, buildNameTablePdf, buildStampPdf, buildTextPdf } from './stamp-pdf.js';
+import { drawText as drawFreeText, measureWith, textLayout } from './text-stamp.js';
 
 const FONT = '"BIZ UDMincho", "Yu Mincho", "MS Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Sans CJK JP", serif';
 const MASK_SIZE = 1440; // 直径30mmのとき約1150dpi（8の倍数にして行の端数をなくす）
-const CIRCULATION_PX_PER_MM = 600 / 25.4;
+const STATIC_PX_PER_MM = 600 / 25.4;
 
 const $ = (id) => document.getElementById(id);
 const form = $('form');
@@ -76,13 +78,14 @@ function renderMask(department) {
   return toMask(canvas);
 }
 
-function renderCirculationMask(layout) {
+// 静的なスタンプの文字を、draw で描いて1bit画像にする
+function renderStaticMask(layout, draw) {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil((layout.widthMm * CIRCULATION_PX_PER_MM) / 8) * 8;
-  canvas.height = Math.round(layout.heightMm * CIRCULATION_PX_PER_MM);
+  canvas.width = Math.ceil((layout.widthMm * STATIC_PX_PER_MM) / 8) * 8;
+  canvas.height = Math.round(layout.heightMm * STATIC_PX_PER_MM);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.scale(canvas.width / layout.widthMm, canvas.height / layout.heightMm);
-  drawTitles(ctx, layout);
+  draw(ctx);
   return toMask(canvas);
 }
 
@@ -118,17 +121,18 @@ function drawPreview({ department, color }) {
   ctx.fillText(todayText(), CENTER, BASE_PAGE - (DATE_RECT[1] + DATE_RECT[3]) / 2 + DATE_SIZE * 0.36);
 }
 
-function drawCirculationPreview(layout, color) {
+function drawStaticPreview(layout, color, label, draw) {
   const scale = 1600 / layout.widthMm;
-  const canvas = resizePreview(1600, Math.round(layout.heightMm * scale), layout.widthMm * 6, '回覧印のプレビュー');
+  const canvas = resizePreview(1600, Math.round(layout.heightMm * scale), layout.widthMm * 6, `${label}のプレビュー`);
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.strokeStyle = ctx.fillStyle = color;
-  return drawCirculation(ctx, layout);
+  return draw(ctx);
 }
 
 const items = defaultItems();
-const isCirculation = () => form.elements.kind.value === 'circulation';
+// 列や行を減らしてから戻したときも入力が残るよう、上限の大きさで持つ（出力するのは表示中の範囲だけ）
+const names = Array.from({ length: MAX_ROWS }, () => Array(MAX_COLUMNS).fill(''));
 
 function renderItems() {
   const button = (action, text, label, index, disabled) => {
@@ -199,43 +203,171 @@ function refreshReceipt() {
   $('size-note').textContent = $('diameter').validity.valid ? `実寸の直径は約${settings.diameterMm}mmです。` : '';
 }
 
+// 寸法が正しくない間は、前の設定の印影を残さない
+function hasInvalidSize(ids) {
+  if (ids.every((id) => $(id).validity.valid)) return false;
+  clearPreview('寸法や数を、欄に示した範囲で入力してください。');
+  return true;
+}
+
+function clearPreview(note) {
+  resizePreview(720, 160, 360, 'プレビュー（入力が正しくないため表示できません）');
+  $('size-note').textContent = note;
+}
+
+const SMALL_TEXT_NOTE = '文字が小さくなっています。印刷して読めるか確認してください。';
+
 function refreshCirculation() {
   $('slot-width').setCustomValidity('');
   const settings = readCirculation();
   const layout = circulationLayout(settings);
   const width = Math.round(layout.widthMm * 10) / 10;
-  if (!['height', 'slot-width', 'title-width'].every((id) => $(id).validity.valid)) {
-    // 寸法が正しくない間は、前の設定の印影を残さない
-    resizePreview(720, 160, 360, '回覧印のプレビュー（寸法が正しくないため表示できません）');
-    $('size-note').textContent = '寸法を、欄に示した範囲で入力してください。';
-    return;
-  }
-  const minText = drawCirculationPreview(layout, settings.color);
+  if (hasInvalidSize(['height', 'slot-width', 'title-width'])) return;
+  const minText = drawStaticPreview(layout, settings.color, '回覧印', (ctx) => drawCirculation(ctx, layout));
   let note = `全体の寸法は ${width} × ${layout.heightMm} mm です。`;
   if (width > MAX_WIDTH_MM) {
     const message = `全体の幅が${MAX_WIDTH_MM}mmを超えています。項目数や幅を減らしてください。`;
     $('slot-width').setCustomValidity(message);
     note += message;
   } else if (minText < MIN_TEXT_MM) {
-    note += '文字が小さくなっています。印刷して読めるか確認してください。';
+    note += SMALL_TEXT_NOTE;
   }
   $('size-note').textContent = note;
 }
+
+const readText = () => ({
+  text: $('text').value,
+  widthMm: Number($('text-width').value),
+  heightMm: Number($('text-height').value),
+  align: $('text-align').value,
+  color: $('color').value,
+  menuLang: $('menu-lang').value,
+});
+const measureContext = document.createElement('canvas').getContext('2d');
+const layoutText = (settings) => textLayout(settings, measureWith(measureContext));
+
+function refreshText() {
+  $('text').setCustomValidity('');
+  if (hasInvalidSize(['text-width', 'text-height'])) return;
+  const settings = readText();
+  if (!settings.text.trim()) {
+    $('text').setCustomValidity('文字を入力してください');
+    clearPreview('文字を入力してください。');
+    return;
+  }
+  const layout = layoutText(settings);
+  drawStaticPreview(layout, settings.color, 'テキスト印', (ctx) => drawFreeText(ctx, layout, settings.align));
+  let note = `全体の寸法は ${settings.widthMm} × ${settings.heightMm} mm です。`;
+  if (layout.wrapped) note += '長い行を、読める大きさにするため途中で折り返しました。';
+  if (layout.size < TOO_SMALL_MM) {
+    const message = '文字が多く、読める大きさに収まりません。文字を減らすか、幅や高さを広げてください。';
+    $('text').setCustomValidity(message);
+    note += message;
+  } else if (layout.size < MIN_TEXT_MM) {
+    note += SMALL_TEXT_NOTE;
+  }
+  $('size-note').textContent = note;
+}
+
+function renderNames() {
+  if (!$('rows').validity.valid || !$('columns').validity.valid) return;
+  const columns = Number($('columns').value);
+  $('names').replaceChildren(...names.slice(0, Number($('rows').value)).map((row, r) => {
+    const group = document.createElement('div');
+    const heading = document.createElement('p');
+    heading.textContent = `${r + 1}行目（左から順）`;
+    group.append(heading, ...row.slice(0, columns).map((name, c) => {
+      const input = document.createElement('input');
+      Object.assign(input, {
+        type: 'text', value: name, placeholder: `氏名${r * columns + c + 1}`, autocomplete: 'off', ariaLabel: `${r + 1}行目${c + 1}列目の氏名`,
+      });
+      Object.assign(input.dataset, { nameRow: r, nameColumn: c });
+      return input;
+    }));
+    return group;
+  }));
+}
+
+const readNames = () => ({
+  names: names.slice(0, Number($('rows').value)).map((row) => row.slice(0, Number($('columns').value)).map((n) => n.trim())),
+  cellWidthMm: Number($('cell-width').value),
+  nameHeightMm: Number($('name-height').value),
+  slotHeightMm: Number($('slot-height').value),
+  color: $('color').value,
+  menuLang: $('menu-lang').value,
+});
+
+function refreshNames() {
+  $('cell-width').setCustomValidity('');
+  if (hasInvalidSize(['rows', 'columns', 'cell-width', 'name-height', 'slot-height'])) return;
+  const settings = readNames();
+  const layout = nameTableLayout(settings);
+  const minText = drawStaticPreview(layout, settings.color, '氏名欄付き回覧印', (ctx) => {
+    strokeLines(ctx, nameTableLines(layout));
+    return drawNames(ctx, layout);
+  });
+  let note = `全体の寸法は ${layout.widthMm} × ${layout.heightMm} mm です。`;
+  if (minText < TOO_SMALL_MM) {
+    const message = '長すぎて読める大きさに収まらない氏名があります。短くするか、セルの幅を広げてください。';
+    $('cell-width').setCustomValidity(message);
+    note += message;
+  } else if (minText < MIN_TEXT_MM) {
+    note += SMALL_TEXT_NOTE;
+  }
+  $('size-note').textContent = note;
+}
+
+const KINDS = {
+  receipt: {
+    refresh: refreshReceipt,
+    build() {
+      const settings = readSettings();
+      return buildStampPdf(settings, renderMask(settings.department));
+    },
+  },
+  circulation: {
+    refresh: refreshCirculation,
+    build() {
+      const settings = readCirculation();
+      const layout = circulationLayout(settings);
+      return buildCirculationPdf(settings, renderStaticMask(layout, (ctx) => drawTitles(ctx, layout)));
+    },
+  },
+  names: {
+    refresh: refreshNames,
+    build() {
+      const settings = readNames();
+      const layout = nameTableLayout(settings);
+      return buildNameTablePdf(settings, renderStaticMask(layout, (ctx) => drawNames(ctx, layout)));
+    },
+  },
+  text: {
+    refresh: refreshText,
+    build() {
+      const settings = readText();
+      const layout = layoutText(settings);
+      return buildTextPdf(settings, renderStaticMask(layout, (ctx) => drawFreeText(ctx, layout, settings.align)));
+    },
+  },
+};
+const currentKind = () => form.elements.kind.value;
 
 function refresh() {
   // 前の設定で作ったPDFの案内を残さない
   $('result').textContent = '';
   // 選んでいない種類の欄は、入力の検証からも外す
-  for (const [id, off] of [['receipt-fields', isCirculation()], ['circulation-fields', !isCirculation()]]) {
-    $(id).hidden = $(id).disabled = off;
+  for (const kind of Object.keys(KINDS)) {
+    const fields = $(`${kind}-fields`);
+    fields.hidden = fields.disabled = kind !== currentKind();
   }
-  if (isCirculation()) refreshCirculation();
-  else refreshReceipt();
+  KINDS[currentKind()].refresh();
 }
 
 form.addEventListener('input', ({ target }) => {
   if (target.dataset.title) items[target.dataset.title].title = target.value;
   if (target.dataset.slots) items[target.dataset.slots].slots = Number(target.value);
+  if (target.dataset.nameRow) names[target.dataset.nameRow][target.dataset.nameColumn] = target.value;
+  if (target.id === 'rows' || target.id === 'columns') renderNames();
   refresh();
 });
 $('items').addEventListener('click', ({ target }) => {
@@ -243,19 +375,10 @@ $('items').addEventListener('click', ({ target }) => {
 });
 $('add-item').addEventListener('click', () => changeItems('add'));
 
-async function build() {
-  if (isCirculation()) {
-    const settings = readCirculation();
-    return buildCirculationPdf(settings, renderCirculationMask(circulationLayout(settings)));
-  }
-  const settings = readSettings();
-  return buildStampPdf(settings, renderMask(settings.department));
-}
-
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const { bytes, fileName } = await build();
+    const { bytes, fileName } = await KINDS[currentKind()].build();
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     const a = document.createElement('a');
     a.href = url;
@@ -269,5 +392,6 @@ form.addEventListener('submit', async (e) => {
 });
 
 renderItems();
+renderNames();
 refresh();
 document.body.dataset.ready = 'true';

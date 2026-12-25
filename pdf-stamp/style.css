@@ -17,8 +17,15 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend, .label { margin: 0 0 4px; padding: 0; font-weight: bold; }
 label { display: block; margin: 16px 0 4px; font-weight: bold; }
 label:first-child { margin-top: 0; }
-input, select, button { font: inherit; min-height: 44px; border: 1px solid #767676; border-radius: 6px; background: #fff; color: inherit; }
-input, select { width: 100%; padding: 6px 10px; }
+input, select, textarea, button { font: inherit; min-height: 44px; border: 1px solid #767676; border-radius: 6px; background: #fff; color: inherit; }
+input, select, textarea { width: 100%; padding: 6px 10px; }
+textarea { display: block; resize: vertical; }
+table { border-collapse: collapse; margin: 12px 0; }
+th, td { padding: 6px 12px; border: 1px solid #d5dae1; text-align: left; background: #fff; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair + .hint { margin-bottom: 16px; }
+#names > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin-bottom: 12px; }
+#names p { grid-column: 1 / -1; margin: 0; font-size: .9rem; }
 .kind label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 20px 0 0; font-weight: normal; }
 .kind input { width: 20px; min-height: 20px; margin: 0; }
 input[type=color] { width: 80px; padding: 4px; }
