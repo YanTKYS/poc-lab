@@ -77,8 +77,14 @@ export function layoutPins(project, sheet) {
   const placed = [];
   pins.forEach((q, i) => {
     const { x, y, label } = q.pin;
-    if (label) q.box = boxAt(x + label.dx, y + label.dy, q.w, q.h);
-    else {
+    if (label) {
+      q.box = boxAt(x + label.dx, y + label.dy, q.w, q.h);
+      // 手で離した札も、図面の中に収める（撮影位置そのものが外にあるときは、そのままにして知らせる）
+      if (within({ x, y, w: 0, h: 0 }, { w: cw, h: ch })) {
+        q.box.x = Math.min(Math.max(q.box.x, 0), cw - q.w);
+        q.box.y = Math.min(Math.max(q.box.y, 0), ch - q.h);
+      }
+    } else {
       const later = pins.slice(i + 1).filter((o) => !o.pin.label).map((o) => boxAt(o.pin.x, o.pin.y, o.w, o.h));
       const dots = pins.filter((o) => o !== q).map((o) => boxAt(o.pin.x, o.pin.y, 2.4, 2.4));
       const cost = (b, own) => {
@@ -108,8 +114,33 @@ export function layoutPins(project, sheet) {
     q.cy = q.box.y + q.box.h / 2;
     q.away = Math.hypot(q.cx - x, q.cy - y) > 0.6;
     placed.push(q.box);
+    q.dirs.forEach((d) => fitDirection(q, d, { w: cw, h: ch }));
   });
   return pins;
+}
+
+const EDGE = 0.4;
+const within = (b, c) => b.x >= -EDGE && b.y >= -EDGE && b.x + b.w <= c.w + EDGE && b.y + b.h <= c.h + EDGE;
+
+/**
+ * 矢印の先（と、方向ごとの番号）が図面からはみ出すときは、向きを変えずに矢印を短くする。
+ * 最短まで縮めても収まらないものは、そのまま描き、edgeNotes で知らせる。
+ */
+function fitDirection(q, d, c) {
+  const v = vec(d.angle);
+  const s = q.away ? 1 : edge(q, v);
+  const nos = joinNumbers(d.photos.map((f) => f.no));
+  const fs = q.fs * 0.8;
+  const w = textWidth(nos, fs) + 1;
+  const at = (e) => {
+    const tip = { x: q.pin.x + v.x * e, y: q.pin.y + v.y * e };
+    const no = q.dirs.length > 1 ? boxAt(q.pin.x + v.x * (e + 1.2 + w / 2), q.pin.y + v.y * (e + 1 + fs / 2), w, fs * 1.3) : null;
+    return { tip, no, ok: within({ ...tip, w: 0, h: 0 }, c) && (!no || within(no, c)) };
+  };
+  const min = s + 4;
+  let e = Math.max(d.len, min);
+  while (e > min && !at(e).ok) e = Math.max(min, e - 0.5);
+  Object.assign(d, { v, s, nos, fs, end: at(e) });
 }
 
 /** 札（角の丸い箱）の中心から、向き v の縁までの距離 */
@@ -124,7 +155,7 @@ function edge(q, v) {
 
 function pinPrims(q) {
   const { pin } = q;
-  const ref = { type: 'pin', id: pin.id };
+  const ref = { type: 'pin', id: pin.id, photoIds: q.photos.map((f) => f.id) };
   const group = { id: pin.id, name: `撮影位置 写真${q.text}` };
   const out = [];
   if (q.away) {
@@ -133,17 +164,10 @@ function pinPrims(q) {
     const e = Math.max(0, d - edge(q, v));
     out.push({ k: 'line', x1: pin.x, y1: pin.y, x2: pin.x + v.x * e, y2: pin.y + v.y * e, stroke: PIN, width: 0.3, dash: true, halo: true, ref, group, name: `引出線 写真${q.text}` });
   }
-  for (const d of q.dirs) {
-    const v = vec(d.angle);
-    const s = q.away ? 1 : edge(q, v);
-    const e = Math.max(d.len, s + 4);
-    const nos = joinNumbers(d.photos.map((f) => f.no));
-    out.push({ k: 'line', x1: pin.x + v.x * s, y1: pin.y + v.y * s, x2: pin.x + v.x * e, y2: pin.y + v.y * e, stroke: PIN, width: 0.7, arrow: true, halo: true, ref: { ...ref, photoId: d.photos[0].id }, group, name: `撮影方向 写真${nos}` });
-    if (q.dirs.length > 1) {
-      const fs = q.fs * 0.8;
-      const w = textWidth(nos, fs) + 1;
-      out.push({ k: 'text', x: pin.x + v.x * (e + 1.2 + w / 2) - w / 2, y: pin.y + v.y * (e + 1 + fs / 2) - fs * 0.65, w, h: fs * 1.3, lines: [nos], size: fs, color: PIN, bold: true, align: 'center', halo: true, ref: { ...ref, photoId: d.photos[0].id }, group, name: `方向の番号 ${nos}` });
-    }
+  for (const { v, s, end, nos, fs, photos } of q.dirs) {
+    const own = { ...ref, photoId: photos[0].id, photoIds: photos.map((f) => f.id) };
+    out.push({ k: 'line', x1: pin.x + v.x * s, y1: pin.y + v.y * s, x2: end.tip.x, y2: end.tip.y, stroke: PIN, width: 0.7, arrow: true, halo: true, ref: own, group, name: `撮影方向 写真${nos}` });
+    if (end.no) out.push({ k: 'text', ...end.no, lines: [nos], size: fs, color: PIN, bold: true, align: 'center', halo: true, ref: own, group, name: `方向の番号 ${nos}` });
   }
   if (q.away) out.push({ k: 'ellipse', x: pin.x - 1, y: pin.y - 1, w: 2, h: 2, fill: PIN, stroke: '#ffffff', width: 0.3, ref: { ...ref, part: 'dot' }, group, name: `位置 写真${q.text}` });
   out.push({ k: 'badge', ...q.box, fill: '#ffffff', stroke: PIN, width: 0.6, lines: [q.text], size: q.fs, color: PIN, bold: true, ref: { ...ref, part: q.away ? 'label' : 'dot' }, group, name: `番号 写真${q.text}` });
@@ -257,4 +281,25 @@ export function layoutSheet(project, sheet) {
   for (const q of layoutPins(project, sheet)) out.push(...pinPrims(q));
   out.push({ k: 'rect', x: 0.15, y: 0.15, w: w - 0.3, h: h - 0.3, stroke: '#6b7280', width: 0.3, fill: null, frame: true, name: '図面の枠' });
   return { w, h, prims: out };
+}
+
+/** 図面の端で欠ける（用紙の外に出ている）ものを、図面ごとに知らせる文にする */
+export function edgeNotes(project) {
+  const notes = [];
+  for (const sheet of project.sheets) {
+    const { w, h, prims } = layoutSheet(project, sheet);
+    const photos = new Set();
+    const others = new Map();
+    for (const p of prims) {
+      if (!p.ref || p.k === 'image') continue;
+      const b = p.k === 'line' ? { x: Math.min(p.x1, p.x2), y: Math.min(p.y1, p.y2), w: Math.abs(p.x2 - p.x1), h: Math.abs(p.y2 - p.y1) } : p;
+      if (within(b, { w, h })) continue;
+      if (p.ref.type === 'pin') p.ref.photoIds.forEach((id) => photos.add(id));
+      else others.set(p.ref.id ?? p.ref.type, p.group?.name ?? (p.lines ? `${p.name}「${p.lines[0]}」` : p.name));
+    }
+    const nos = project.photos.filter((f) => photos.has(f.id)).map((f) => f.no || '―');
+    if (nos.length) notes.push(`「${sheet.name}」の端で、撮影位置・方向の矢印・番号が欠けます（写真番号 ${nos.join('、')}）。位置か向きを直してください`);
+    if (others.size) notes.push(`「${sheet.name}」の端で欠けるものがあります（${[...others.values()].join('、')}）`);
+  }
+  return notes;
 }

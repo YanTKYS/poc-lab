@@ -4,7 +4,7 @@ import { test as base, expect } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import * as M from '../field-photo-report/src/model.js';
-import { joinNumbers, layoutPins } from '../field-photo-report/src/layout.js';
+import { edgeNotes, joinNumbers, layoutPins, layoutSheet } from '../field-photo-report/src/layout.js';
 import { exifDate } from '../field-photo-report/src/exif.js';
 import { sheetNames } from '../field-photo-report/src/xlsx.js';
 import { withExif } from '../field-photo-report/tools/exif-fixture.mjs';
@@ -20,7 +20,9 @@ const test = base.extend({
     page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
     page.on('pageerror', (e) => problems.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
-    page.on('dialog', (d) => d.accept());
+    // 確認には既定で「はい」と答える。page.answer を false にすると「いいえ」
+    Object.assign(page, { answer: true, asked: [] });
+    page.on('dialog', (d) => { page.asked.push(d.message()); return page.answer ? d.accept() : d.dismiss(); });
     await page.goto('field-photo-report/');
     await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
     await use(page);
@@ -441,7 +443,155 @@ test('損傷箇所・線・文字を描き、背景の固定を外して動か�
   expect((await read()).background.x).toBe(x);
 });
 
+test('配置済みの図面で背景の大きさ・位置を変えても、撮影位置と図形は図面上の同じ場所を指す', async ({ page }) => {
+  const plan = async (color) => ({ name: 'plan.png', mimeType: 'image/png', buffer: await image(page, color, 1300, 800, 'image/png') });
+  await page.setInputFiles('#file-bg', await plan('#dddddd'));
+  await expect(page.locator('#message')).toContainText('図面を取り込みました');
+  await addPhotos(page, 2);
+  await page.click('#place-all');
+  await dragOn(page, [60, 50], [90, 50]);
+  await dragOn(page, [200, 120], [200, 90]);
+  await page.click('[data-tool="damage"]');
+  await dragOn(page, [90, 40], [110, 60]);
+  await page.click('[data-tool="select"]');
+  /** 背景の左上を (0,0)、右下を (1,1) としたときの、撮影位置と囲みの場所。x は用紙上の位置 */
+  const read = async () => {
+    const p = project(unzipSync((await save(page, '#save')).bytes));
+    const { background: b, shapes } = p.sheets[0];
+    return { b, x: p.pins[0].x, rel: [...p.pins, ...shapes].flatMap((o) => [(o.x - b.x) / b.w, (o.y - b.y) / b.h, (o.w ?? 0) / b.w]) };
+  };
+  const near = (a, b) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 3));
+  const start = await read();
+  // 数値で拡大
+  await page.getByLabel('背景の大きさ(%)').fill('120');
+  await page.getByLabel('背景の大きさ(%)').press('Enter');
+  const big = await read();
+  expect(big.b.w / start.b.w).toBeCloseTo(1.2, 2);
+  near(big.rel, start.rel);
+  // ドラッグで移動、角の丸で縮小
+  await page.getByLabel('背景を固定').uncheck();
+  await dragOn(page, [150, 100], [130, 95]);
+  const moved = await read();
+  expect(moved.b.x - big.b.x).toBeCloseTo(-20, 0);
+  near(moved.rel, start.rel);
+  await page.click('#zoom-out');
+  await page.click('#zoom-out');
+  await dragOn(page, [moved.b.x, moved.b.y], [moved.b.x + 60, moved.b.y + 37]);
+  const small = await read();
+  expect(small.b.w).toBeLessThan(moved.b.w - 50);
+  near(small.rel, start.rel);
+  for (let i = 0; i < 4; i++) await page.click('#undo'); // 縮小・移動・固定・拡大
+  expect(await read()).toEqual(start);
+  // 背景だけを動かすのは、明示的に選んだときだけ
+  await page.getByLabel('番号・図形も背景と一緒に動かす').uncheck();
+  await page.getByLabel('背景の大きさ(%)').fill('80');
+  await page.getByLabel('背景の大きさ(%)').press('Enter');
+  const only = await read();
+  expect(only.x).toBe(start.x);
+  expect(only.b.w).toBeLessThan(start.b.w);
+  await page.click('#undo');
+
+  // 差し替え・取り外しは確かめる。やめれば何も変わらない
+  page.asked.length = 0;
+  page.answer = false;
+  await page.setInputFiles('#file-bg', await plan('#bbbbbb'));
+  await expect(page.locator('#message')).toContainText('差し替えをやめました');
+  await page.getByRole('button', { name: '背景を外す' }).click();
+  expect(await read()).toEqual(start);
+  expect(page.asked).toHaveLength(2);
+  for (const t of page.asked) expect(t).toMatch(/「図面1」には、撮影位置（写真番号 1、2）と、図形 1個があります/);
+  // 続けると、置いたものは消さずに残し、確認を促す
+  page.answer = true;
+  await page.setInputFiles('#file-bg', await plan('#bbbbbb'));
+  await expect(page.locator('#message')).toContainText('撮影位置（写真番号 1、2）と、図形 1個の位置が合っているか確認してください');
+  const swapped = await read();
+  expect(swapped.b.imageId).not.toBe(start.b.imageId);
+  expect([swapped.x, swapped.rel.length]).toEqual([start.x, start.rel.length]);
+  await page.getByRole('button', { name: '背景を外す' }).click();
+  await expect(page.locator('#message')).toContainText('背景を外しました');
+  await expect(page.locator('#photo-count')).toHaveText('2枚（すべて配置済み）');
+});
+
+test('図面の端で欠ける撮影位置は、出力の前に図面名と写真番号を知らせる', async ({ page }) => {
+  await addPhotos(page, 3);
+  await page.locator('#legend').uncheck();
+  await page.click('#place-all');
+  await dragOn(page, [150, 80], [180, 80]);
+  await dragOn(page, [262, 60], [290, 60]); // 右端で外向き
+  await dragOn(page, [100, 40], [100, 20]);
+  const review = async () => { await page.click('#output'); const t = await page.locator('#review').textContent(); await page.click('#out-close'); return t; };
+  expect(await review()).toBe('「図面1」の端で、撮影位置・方向の矢印・番号が欠けます（写真番号 2）。位置か向きを直してください');
+  // 直すと消える。台帳だけの出力でも出さない
+  await page.locator('.card').nth(1).getByRole('button', { name: '位置を指定し直す' }).click();
+  await dragOn(page, [240, 60], [262, 60]);
+  expect(await review()).toBe('');
+});
+
 // ---- 画面を使わない確認 ----
+const placeAt = (list) => {
+  const p = M.newProject();
+  p.sheets[0].legend.visible = false;
+  for (const [x, y, angle, len, same] of list) {
+    const f = M.newPhoto('i');
+    p.photos.push(f);
+    M.placePhoto(p, f.id, same === undefined ? { sheetId: p.sheets[0].id, x, y, angle, len } : { pinId: p.photos[same].pinId, angle, len });
+  }
+  M.renumber(p);
+  return p;
+};
+/** 図面からはみ出した撮影位置の部品の名前 */
+const outside = (p, m = 0.5) => {
+  const { w, h, prims } = layoutSheet(p, p.sheets[0]);
+  return prims.filter((q) => q.ref?.type === 'pin').filter((q) => {
+    const xs = q.k === 'line' ? [q.x1, q.x2] : [q.x, q.x + q.w];
+    const ys = q.k === 'line' ? [q.y1, q.y2] : [q.y, q.y + q.h];
+    return Math.min(...xs) < -m || Math.max(...xs) > w + m || Math.min(...ys) < -m || Math.max(...ys) > h + m;
+  }).map((q) => q.name);
+};
+
+base('図面の端の矢印は、向きを変えずに短くして収める。番号札も中に収める', () => {
+  // 四辺から15mmの位置で、外へ向けて長い矢印
+  const p = placeAt([[132, 15, 0, 60], [250, 80, 90, 60], [132, 145, 180, 60], [15, 80, 270, 60], [245, 20, 45, 60]]);
+  expect(outside(p)).toEqual([]);
+  expect(edgeNotes(p)).toEqual([]);
+  const arrows = layoutSheet(p, p.sheets[0]).prims.filter((q) => q.name.startsWith('撮影方向'));
+  arrows.forEach((a, i) => {
+    const angle = (Math.atan2(a.x2 - a.x1, a.y1 - a.y2) * 180) / Math.PI;
+    expect((angle + 360) % 360).toBeCloseTo([0, 90, 180, 270, 45][i], 3);
+    expect(Math.hypot(a.x2 - a.x1, a.y2 - a.y1)).toBeGreaterThan(3.9);
+  });
+  expect(p.photos.map((f) => f.len)).toEqual([60, 60, 60, 60, 60]); // 指定した長さは変えない
+  // 角に置いて内向き、同じ位置で複数方向、手で外へ離した番号札
+  const q = placeAt([[1, 1, 135, 30], [264, 159, 315, 30], [235, 80, 90, 60], [0, 0, 60, 60, 2]]);
+  q.pins[2].label = { dx: 90, dy: 0 };
+  expect(outside(q)).toEqual([]);
+  expect(edgeNotes(q)).toEqual([]);
+});
+
+base('収まらない矢印・用紙の外に出た撮影位置や図形は、図面名と番号を挙げて知らせる', () => {
+  const p = placeAt([[132, 1, 0, 30], [264, 80, 90, 30], [100, 80, 90, 30], [2, 80, 270, 30], [0, 0, 90, 30, 3]]);
+  p.sheets[0].name = '1階';
+  expect(outside(p).length).toBeGreaterThan(0);
+  expect(edgeNotes(p)).toEqual(['「1階」の端で、撮影位置・方向の矢印・番号が欠けます（写真番号 1、2、4）。位置か向きを直してください']);
+  // 背景を大きく拡大して外へ出たものは、端で止めずに知らせる。戻せば元の位置に戻る
+  const q = placeAt([[30, 20, 90, 18], [132, 80, 90, 18]]);
+  const s = q.sheets[0];
+  s.shapes.push(M.newShape('rect', 20, 20, 10, 10));
+  M.fitBackground(s, 'i', 1300, 800);
+  const before = [q.pins[0].x, q.pins[0].y, s.shapes[0].x];
+  M.placeBackground(q, s, M.scaledBackground(s, 3), true);
+  expect(q.pins[0].x).toBeLessThan(0);
+  expect(edgeNotes(q)).toEqual(['「図面1」の端で、撮影位置・方向の矢印・番号が欠けます（写真番号 1）。位置か向きを直してください', '「図面1」の端で欠けるものがあります（四角）']);
+  M.placeBackground(q, s, M.scaledBackground(s, 1), true);
+  [q.pins[0].x, q.pins[0].y, s.shapes[0].x].forEach((v, i) => expect(v).toBeCloseTo(before[i], 1));
+  // 用紙の向きを変えても、背景に対する位置は変わらない
+  M.placeBackground(q, s, M.scaledBackground(s, 1.5), true);
+  const rel = () => q.pins.map((o) => (o.x - s.background.x) / s.background.w);
+  const r = rel();
+  M.setOrient(q, s, 'portrait');
+  rel().forEach((v, i) => expect(v).toBeCloseTo(r[i], 3));
+});
+
 base('近い撮影位置の番号札は互いに重ならず、離したものは引き出し線でつながる', () => {
   const p = M.newProject();
   for (let i = 0; i < 9; i++) {

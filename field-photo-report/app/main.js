@@ -1,6 +1,6 @@
 // 画面の組み立てと、取り込み・保存・出力の流れ。入力内容はメモリの中だけに置く。
 import * as M from '../src/model.js';
-import { layoutSheet } from '../src/layout.js';
+import { edgeNotes, layoutSheet } from '../src/layout.js';
 import { svgFile } from '../src/svg.js';
 import { buildDocx } from '../src/docx.js';
 import { buildXlsx } from '../src/xlsx.js';
@@ -13,7 +13,7 @@ import { buildPrint } from './print.js';
 import { createEditor } from './editor.js';
 
 const $ = (id) => document.getElementById(id);
-const store = { project: M.newProject(), images: new Map(), sheetId: null, sel: null, mode: { type: 'select' }, dirty: false };
+const store = { project: M.newProject(), images: new Map(), sheetId: null, sel: null, mode: { type: 'select' }, dirty: false, moveItems: true };
 store.sheetId = store.project.sheets[0].id;
 const history = { undo: [], redo: [], before: null };
 let busy = false;
@@ -84,6 +84,7 @@ function selectPhoto(id) {
 function showSheet(id) {
   store.sheetId = id;
   store.sel = null;
+  store.moveItems = true;
   render();
   editor.fitView();
 }
@@ -227,14 +228,30 @@ function propItems() {
   if (b) {
     items.push(
       check('背景を固定', b.locked, (v) => { b.locked = v; store.sel = v ? null : { type: 'background' }; }),
-      number('背景の大きさ(%)', Math.round(M.backgroundRate(s) * 100), 10, 1000, 5, (v) => M.scaleBackground(s, v / 100)),
+      number('背景の大きさ(%)', Math.round(M.backgroundRate(s) * 100), 10, 1000, 5, (v) => M.placeBackground(project, s, M.scaledBackground(s, v / 100), store.moveItems)),
       number('背景の濃さ(%)', Math.round(b.opacity * 100), 10, 100, 10, (v) => { b.opacity = v / 100; }),
-      button('背景を外す', () => change(() => { s.background = null; })),
+      button('背景を外す', () => { if (confirmBackground('外す')) { change(() => { s.background = null; }); recheck('背景を外しました'); } }),
     );
+    // 背景だけを動かすのは、位置合わせをやり直すときだけ。図面を開き直すたびに「一緒に動かす」へ戻す
+    if (itemsText()) items.push(el('label', { title: '外すと、番号や図形を用紙に残したまま、背景だけを動かします' }, el('input', { type: 'checkbox', checked: store.moveItems, onchange: (e) => { store.moveItems = e.target.checked; render(); } }), '番号・図形も背景と一緒に動かす'));
     if (!b.locked) items.push(el('span', { class: 'hint' }, 'ドラッグで背景の位置、角の丸で大きさを変えられます'));
   } else items.push(el('span', { class: 'hint' }, '図面がなくても、線・四角・文字で見取図を描けます'));
   return items;
 }
+
+/** 表示中の図面に置いてあるもの。なければ空文字。 */
+function itemsText() {
+  const { pins, shapes } = M.sheetItems(store.project, sheet());
+  const ids = new Set(pins.map((q) => q.id));
+  const nos = store.project.photos.filter((f) => ids.has(f.pinId)).map((f) => f.no || '―');
+  return [nos.length && `撮影位置（写真番号 ${nos.join('、')}）`, shapes.length && `図形 ${shapes.length}個`].filter(Boolean).join('と、');
+}
+/** 別の図面に替えると正しい位置を決められないため、続けるかどうかを確かめる */
+function confirmBackground(verb) {
+  const t = itemsText();
+  return !t || window.confirm(`「${sheet().name}」には、${t}があります。\n背景を${verb}と、これらは用紙の同じ場所に残り、図面上の正しい位置とは合わなくなることがあります。\n${verb}場合は、あとで位置を1つずつ確認してください。続けますか？`);
+}
+const recheck = (done) => { const t = itemsText(); say(t ? `${done}。${t}の位置が合っているか確認してください` : done, Boolean(t)); };
 
 function removeSelected() {
   const { sel } = store;
@@ -335,6 +352,7 @@ $('pdf-ok').onclick = () => pdfDialog.close('ok');
 $('pdf-cancel').onclick = () => pdfDialog.close('');
 
 const loadBackground = (file) => task('図面を読み込んでいます…', async () => {
+  if (sheet().background && !confirmBackground('差し替える')) { say('図面の差し替えをやめました'); return; }
   let blob = file;
   const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
   if (!imageType(head)) {
@@ -356,7 +374,8 @@ const loadBackground = (file) => task('図面を読み込んでいます…', as
     M.fitBackground(s, id, image.w, image.h);
   });
   editor.fitView();
-  say('図面を取り込みました。背景は固定してあります（動かすときは「背景を固定」を外します）');
+  if (itemsText()) recheck('図面を取り込みました');
+  else say('図面を取り込みました。背景は固定してあります（動かすときは「背景を固定」を外します）');
 });
 
 // ---- 作業ファイル ----
@@ -365,7 +384,7 @@ function replaceAll(project, images) {
   for (const img of store.images.values()) release(img);
   cards.forEach((c) => c.root.remove());
   cards.clear();
-  Object.assign(store, { project, images, sheetId: project.sheets[0].id, sel: null, selPhoto: null, mode: { type: 'select' }, dirty: false });
+  Object.assign(store, { project, images, sheetId: project.sheets[0].id, sel: null, selPhoto: null, mode: { type: 'select' }, dirty: false, moveItems: true });
   Object.assign(history, { undo: [], redo: [], before: null });
   render();
   editor.fitView();
@@ -487,7 +506,7 @@ $('out-png').onclick = () => output(async () => {
 function showReview() {
   const o = store.project.output;
   $('o-target').value = o.target; $('o-per').value = o.perPage; $('o-quality').value = o.quality; $('o-diagram').value = o.diagram;
-  $('review').replaceChildren(...M.reviewNotes(store.project).map((t) => el('li', {}, t)));
+  $('review').replaceChildren(...[...M.reviewNotes(store.project), ...(o.target === 'ledger' ? [] : edgeNotes(store.project))].map((t) => el('li', {}, t)));
 }
 for (const [id, key] of [['o-target', 'target'], ['o-per', 'perPage'], ['o-quality', 'quality'], ['o-diagram', 'diagram']]) {
   $(id).onchange = (e) => { change((p) => { p.output[key] = key === 'perPage' ? Number(e.target.value) : e.target.value; }); showReview(); result(''); };

@@ -1,5 +1,5 @@
 // 図面の表示とマウス操作。図面の座標は mm。データの変更は edit（drag中）と commit（確定）を通す。
-import { canvasOf, findPhoto, findPin, movePin, newShape, photosAt, placePhoto, scaleBackground, setDirection } from '../src/model.js';
+import { canvasOf, findPhoto, findPin, movePin, newShape, photosAt, placeBackground, placePhoto, scaledBackground, setDirection, backgroundRate } from '../src/model.js';
 import { damageNote, layoutSheet, layoutPins, legendBox, textBox, vec } from '../src/layout.js';
 import { svgBody, FONT } from '../src/svg.js';
 
@@ -62,9 +62,8 @@ export function createEditor(svg, store, { begin, edit, commit, select, placed, 
       if (!pin || pin.sheetId !== s.id) return [];
       const q = layoutPins(store.project, s).find((o) => o.pin === pin);
       return q.dirs.map((d) => {
-        const v = vec(d.angle);
         const own = d.photos.filter((f) => f.id === sel.photoId);
-        return { x: pin.x + v.x * d.len, y: pin.y + v.y * d.len, act: 'direction', ids: (own.length ? own : d.photos).map((f) => f.id), title: '撮影方向と矢印の長さ' };
+        return { ...d.end.tip, act: 'direction', ids: (own.length ? own : d.photos).map((f) => f.id), title: '撮影方向と矢印の長さ' };
       });
     }
     if (sel.type === 'shape') {
@@ -228,13 +227,10 @@ export function createEditor(svg, store, { begin, edit, commit, select, placed, 
         const n = sheet().north;
         n.angle = ((snap(deg(p.x - n.x, p.y - n.y), e) % 360) + 360) % 360;
       } else if (drag.act === 'scale') {
-        const b = sheet().background;
         const cx = drag.bg.x + drag.bg.w / 2;
         const cy = drag.bg.y + drag.bg.h / 2;
         const k = Math.hypot(p.x - cx, p.y - cy) / (Math.hypot(drag.p.x - cx, drag.p.y - cy) || 1);
-        Object.assign(b, drag.bg);
-        const full = b.w / Math.min(c.w, (c.h * b.w) / b.h);
-        scaleBackground(sheet(), full * k);
+        placeBackground(pr, sheet(), scaledBackground(sheet(), backgroundRate(sheet(), drag.bg) * k, drag.bg), store.moveItems);
       } else {
         const o = drag.target();
         const mx = p.x - dx;
@@ -243,7 +239,7 @@ export function createEditor(svg, store, { begin, edit, commit, select, placed, 
         if (drag.part === 'label') o.label = { dx: r(drag.from.dx + mx), dy: r(drag.from.dy + my) };
         else if (drag.part === 'note') { o.nx = r(drag.from.nx + mx); o.ny = r(drag.from.ny + my); }
         else if (drag.type === 'pin') movePin(pr, o.id, drag.from.x + mx, drag.from.y + my);
-        else if (drag.type === 'background') { o.x = r(drag.from.x + mx); o.y = r(drag.from.y + my); }
+        else if (drag.type === 'background') placeBackground(pr, sheet(), { ...o, x: drag.from.x + mx, y: drag.from.y + my }, store.moveItems);
         else { o.x = r(Math.max(-5, Math.min(c.w - 2, drag.from.x + mx))); o.y = r(Math.max(-5, Math.min(c.h - 2, drag.from.y + my))); }
       }
     });

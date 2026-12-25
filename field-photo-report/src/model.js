@@ -163,7 +163,7 @@ export function setOrient(p, sheet, orient) {
     if (o.nx != null) { o.nx = r2(o.nx * s); o.ny = r2(o.ny * s); }
   }
   sheet.orient = orient;
-  for (const q of pins) { at(q); movePin(p, q.id, q.x, q.y); }
+  pins.forEach(at); // 用紙の外に出ても端で止めない（止めると、図面上の場所が変わる）
   // 方位と凡例は、用紙の端からの距離を保つ
   for (const o of [sheet.north, sheet.legend]) {
     if (o.x > a.w / 2) o.x = r2(b.w - (a.w - o.x));
@@ -179,19 +179,40 @@ export function fitBackground(sheet, imageId, iw, ih) {
   };
 }
 
-/** 背景を中心を保って拡大縮小する。rate は図面いっぱいに置いたときを1とした倍率。 */
-export function backgroundRate(sheet) {
-  const b = sheet.background;
+/** 背景の倍率。図面いっぱいに置いたときを1とする。 */
+export function backgroundRate(sheet, b = sheet.background) {
   const c = canvasOf(sheet);
-  return b.w / (Math.min(c.w / b.w, c.h / b.h) * b.w);
+  return 1 / Math.min(c.w / b.w, c.h / b.h);
 }
-export function scaleBackground(sheet, rate) {
+/** 中心を保って rate 倍にしたときの、背景の位置と大きさ */
+export function scaledBackground(sheet, rate, b = sheet.background) {
+  const k = clamp(rate, 0.1, 10) / backgroundRate(sheet, b);
+  return { x: b.x - (b.w * (k - 1)) / 2, y: b.y - (b.h * (k - 1)) / 2, w: b.w * k, h: b.h * k };
+}
+
+/** その図面に置いてある撮影位置と図形（背景を変えると、指す場所が変わるもの） */
+export const sheetItems = (p, sheet) => ({ pins: p.pins.filter((q) => q.sheetId === sheet.id), shapes: sheet.shapes });
+
+/**
+ * 背景の位置・大きさを変える。withItems が真なら、撮影位置と図形も一緒に動かし、図面上の同じ場所を指し続けるようにする。
+ * 用紙の外に出たものを端で止めると場所が変わってしまうため、止めない（出力前に layout.js の edgeNotes で知らせる）。
+ */
+export function placeBackground(p, sheet, next, withItems) {
   const b = sheet.background;
-  const k = clamp(rate, 0.1, 10) / backgroundRate(sheet);
-  b.x = r2(b.x - (b.w * (k - 1)) / 2);
-  b.y = r2(b.y - (b.h * (k - 1)) / 2);
-  b.w = r2(b.w * k);
-  b.h = r2(b.h * k);
+  const from = { ...b };
+  for (const k of ['x', 'y', 'w', 'h']) b[k] = r2(next[k]);
+  if (!withItems) return;
+  // ドラッグ中に何度も呼ばれても誤差がたまらないよう、背景より細かい桁で持つ
+  const r5 = (v) => Math.round(v * 1e5) / 1e5;
+  const kx = b.w / from.w;
+  const ky = b.h / from.h;
+  const { pins, shapes } = sheetItems(p, sheet);
+  for (const o of [...pins, ...shapes]) {
+    o.x = r5(b.x + (o.x - from.x) * kx);
+    o.y = r5(b.y + (o.y - from.y) * ky);
+    if ('w' in o) { o.w = r5(o.w * kx); o.h = r5(o.h * ky); }
+    if (o.nx != null) { o.nx = r5(o.nx * kx); o.ny = r5(o.ny * ky); }
+  }
 }
 
 export function newShape(type, x, y, w, h) {
@@ -231,7 +252,7 @@ export function reviewNotes(p) {
 // ---- 読み込んだデータの検査 --------------------------------------------
 // 知っている項目だけを、型と範囲を確かめて新しいオブジェクトに写す。それ以外は捨てる。
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const num = (v, d, a = -2000, b = 2000) => (Number.isFinite(v) ? clamp(v, a, b) : d);
+const num = (v, d, a = -10000, b = 10000) => (Number.isFinite(v) ? clamp(v, a, b) : d);
 // XMLに書けない制御文字と、対になっていないサロゲートを除く
 export const cleanText = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
   .replace(/\r\n?/g, '\n')
