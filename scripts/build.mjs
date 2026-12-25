@@ -71,4 +71,12 @@ versions.fflate = await installedVersion('fflate');
 await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(iwDist, 'vendor', 'fflate.js'));
 await cp(path.join(modules, 'fflate/LICENSE'), path.join(iwDist, 'vendor', 'LICENSE-fflate.txt'));
 
+// office-layout: 画面・処理・架空のサンプルだけを配置する。検証用の道具と fixtures は公開しない。
+const ol = path.join(root, 'office-layout');
+const olDist = path.join(dist, 'office-layout');
+await mkdir(path.join(olDist, 'vendor'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(ol, f), path.join(olDist, f), { recursive: true });
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(olDist, 'vendor', 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(olDist, 'vendor', 'LICENSE-fflate.txt'));
+
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate})`);
