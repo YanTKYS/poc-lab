@@ -7,7 +7,7 @@ import { LINE, textWidth, wrap } from './text.js';
 const PAD = 8;
 export const BODY = 12; // 枠の中の文字の大きさ（100%のとき 9pt）
 const COLORS = {
-  root: '#ffe9b8', spouse: '#fbe3ea', former: '#f1eaed', partner: '#f1eaed', ascendant: '#dfeafb', descendant: '#e0f2e1', sibling: '#ece6f7', other: '#f2f2f2',
+  root: '#ffe9b8', spouse: '#fbe3ea', former: '#f1eaed', partner: '#f1eaed', ascendant: '#dfeafb', descendant: '#e0f2e1', sibling: '#ece6f7', other: '#f2f2f2', unconfirmed: '#ffffff',
 };
 export const MM = 96 / 25.4;
 
@@ -23,7 +23,7 @@ function stateText(f, v) {
 export function personParas(doc, p, cat) {
   const show = (k) => doc.show[k] && !p.hidden.includes(k);
   const out = [];
-  const head = cat === 'root' ? ['被相続人', show('role') && p.role].filter(Boolean).join('・') : show('role') && p.role ? p.role : `［${CATEGORIES[cat]}］`;
+  const head = cat === 'root' ? ['被相続人', show('role') && p.role].filter(Boolean).join('・') : show('role') && p.role ? `${p.role}${cat === 'unconfirmed' ? `［${CATEGORIES[cat]}］` : ''}` : `［${CATEGORIES[cat]}］`;
   out.push({ text: head, size: 11, color: '#444444' });
   out.push({ text: nameOf(p), size: 15, bold: true });
   for (const f of FIELDS) {
@@ -191,7 +191,7 @@ const scaleBy = (o, k) => {
   return { ...o, k, x: o.x * k, y: o.y * k, w: o.w * k, h: o.h * k, size: o.size && o.size * k, stroke: o.stroke && o.stroke * k, paras: o.paras?.map((p) => ({ ...p, size: p.size * k })) };
 };
 
-const relName = (r) => `${{ child: '親子', sibling: '' }[r.type] ?? COUPLE_STATUS[r.type]} ${r.name}`.trim();
+const relName = (r) => `${{ child: r.kinds?.map((k) => PARENT_KIND[k]).join('・'), sibling: '' }[r.type] ?? COUPLE_STATUS[r.type]} ${r.name}`.trim();
 const asLines = (r, seg) => ({ t: 'lines', id: r.id, name: relName(r), segs: seg });
 const asText = (i) => (i.t === 'label' ? { ...i, t: 'text', name: '関係の注記' } : i);
 

@@ -4,7 +4,7 @@ import { test as base, expect } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { looksInvalid, parseDate } from '../inheritance-diagram/app/dates.js';
-import { addCouple, addParent, check, newDoc, newPerson, parse, serialize } from '../inheritance-diagram/app/model.js';
+import { addCouple, addParent, addSibling, categories, check, newDoc, newPerson, parse, serialize } from '../inheritance-diagram/app/model.js';
 import { SAMPLES } from '../inheritance-diagram/app/samples.js';
 import { buildDiagram, buildPages, updatePositions } from '../inheritance-diagram/app/scene.js';
 
@@ -122,6 +122,65 @@ test('日付の読み取りと、入力の食い違いの検出', () => {
   for (const t of ['死亡日が出生日より前', '同じ氏名の人物が2人', 'より先か同じ日に生まれています']) expect(texts).toContain(t);
   expect(texts).not.toMatch(/相続人(です|になり)|持分|法定相続分/);
   expect(() => addParent(doc, c.id, p.id)).toThrow('子孫にあたる人');
+});
+
+test('未確認の関係だけを根拠に、区分を付けたり、きょうだいの線を省いたりしない', () => {
+  const doc = newDoc();
+  const P = (name) => newPerson(doc, { name }).id;
+  const [root, father, brother, child, grand, wife, wifeMother] = ['本人', '父', '弟', '子', '孫', '相手', '相手の母'].map(P);
+  const links = [addParent(doc, father, root, 'unconfirmed'), addParent(doc, father, brother, 'unconfirmed'), addParent(doc, root, child, 'unconfirmed')];
+  addParent(doc, child, grand);
+  const couple = addCouple(doc, root, wife, 'unconfirmed');
+  addParent(doc, wifeMother, wife);
+  const cats = () => { const c = categories(doc); return [father, brother, child, grand, wife, wifeMother].map((id) => c[id]); };
+  expect(cats()).toEqual(Array(6).fill('unconfirmed'));
+
+  // 確認済みのきょうだい関係は、親が未確認でも線を引き、区分も付ける
+  addSibling(doc, root, brother);
+  updatePositions(doc, { structure: true });
+  expect(cats()[1]).toBe('sibling');
+  const sibling = () => buildDiagram(doc).lines.filter((l) => l.type === 'sibling').length;
+  expect(sibling()).toBe(1);
+  expect(audit(doc)).toEqual([]);
+
+  links.forEach((l) => { l.kind = 'birth'; });
+  couple.status = 'married';
+  expect(cats()).toEqual(['ascendant', 'sibling', 'descendant', 'descendant', 'spouse', 'other']);
+  expect(sibling()).toBe(0);
+});
+
+test('氏名の不明と未確認の関係が、保存・再読込・出力でも区別され、確認済みに変えられる', async ({ page }) => {
+  await page.getByRole('button', { name: '人物を追加' }).click();
+  await page.locator('#right').getByLabel('氏名・識別名', { exact: true }).fill('架空 一');
+  await add(page, '架空 一', '配偶者等を追加', '架空 二美', { role: '妻', set: { 関係: 'unconfirmed' } });
+  await add(page, '架空 一', '子を追加', '架空 三郎', { role: '長男', set: { もう一方の親: '', 親子の種類: 'unconfirmed' } });
+  await page.getByLabel('氏名・識別名の状態').selectOption('unknown');
+
+  const unsure = ['氏名不明（架空 三郎）', '長男［関係未確認］', '妻［関係未確認］', '親子関係未確認 架空 一'];
+  const outputs = async () => {
+    const svg = (await saveTo(page, '#svg')).data.toString();
+    const pptx = strFromU8(unzipSync((await saveTo(page, '#pptx')).data)['ppt/slides/slide1.xml']);
+    await page.getByRole('button', { name: '印刷イメージ' }).click();
+    const print = await page.locator('#preview').textContent();
+    await page.getByRole('button', { name: '編集', exact: true }).click();
+    return [await canvas(page).textContent(), svg, pptx, print];
+  };
+  // SVG と印刷は枠の幅で折り返すので、タグを除いてつなげて比べる
+  const flat = (s) => s.replace(/<[^>]*>/g, '').replace(/\s/g, '');
+  for (const out of await outputs()) for (const t of unsure) expect(flat(out)).toContain(flat(t));
+  const saved = (await saveTo(page, '#save')).data.toString();
+  await page.reload();
+  await openFile(page, saved);
+  await expect(box(page, '氏名不明（架空 三郎）')).toBeVisible();
+  for (const out of await outputs()) for (const t of unsure) expect(flat(out)).toContain(flat(t));
+
+  // 確認できたら、通常の表示に戻る
+  await page.locator('#people .pick', { hasText: '架空 三郎' }).click();
+  await page.getByLabel('氏名・識別名の状態').selectOption('known');
+  await page.locator('#right .rel', { hasText: '親：架空 一' }).getByLabel('関係の種類').selectOption('birth');
+  await page.locator('#people .pick', { hasText: '架空 二美' }).click();
+  await page.locator('#right .rel', { hasText: '配偶者等：架空 一' }).getByLabel('関係の種類').selectOption('married');
+  for (const out of await outputs()) { expect(flat(out)).toContain('架空三郎'); expect(flat(out)).not.toMatch(/不明|未確認/); }
 });
 
 test('空の状態から登録・作図し、修正、元に戻す・やり直しができる', async ({ page }) => {

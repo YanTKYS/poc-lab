@@ -59,7 +59,7 @@ export function newPerson(doc, init = {}) {
 export const person = (doc, id) => doc.persons.find((p) => p.id === id);
 export function nameOf(p) {
   if (!p) return '（未登録）';
-  if (p.name) return p.nameState === 'unconfirmed' ? `${p.name}（未確認）` : p.name;
+  if (p.name) return { unconfirmed: `${p.name}（未確認）`, unknown: `氏名不明（${p.name}）` }[p.nameState] ?? p.name;
   return { unknown: '氏名不明', unconfirmed: '氏名未確認' }[p.nameState] ?? '（氏名未入力）';
 }
 
@@ -111,9 +111,11 @@ export function addSibling(doc, a, b, note = '') {
   return s;
 }
 
+// 共通の親。未確認の親子関係は、きょうだいの線を省く根拠にしない
 export function sharedParents(doc, a, b) {
-  const pa = new Set(parentsOf(doc, a).map((l) => l.parent));
-  return parentsOf(doc, b).map((l) => l.parent).filter((id) => pa.has(id));
+  const sure = (id) => parentsOf(doc, id).filter((l) => l.kind !== 'unconfirmed').map((l) => l.parent);
+  const pa = new Set(sure(a));
+  return sure(b).filter((id) => pa.has(id));
 }
 
 export function removeRelation(doc, id) {
@@ -168,9 +170,20 @@ export function removePerson(doc, id) {
 
 // 図の上での区分。登録された線をたどっただけのもので、相続人かどうかの判定ではない
 export const CATEGORIES = {
-  root: '被相続人', spouse: '配偶者', former: '離婚した相手', partner: '配偶者以外の相手方', ascendant: '直系尊属', descendant: '直系卑属', sibling: 'きょうだい', other: 'その他の親族等',
+  root: '被相続人', spouse: '配偶者', former: '離婚した相手', partner: '配偶者以外の相手方', ascendant: '直系尊属', descendant: '直系卑属', sibling: 'きょうだい', other: 'その他の親族等', unconfirmed: '関係未確認',
 };
 export function categories(doc) {
+  if (!person(doc, doc.rootId)) return classify(doc);
+  // 確認済みの線だけで区分を決める。未確認の線をたどらないと被相続人に届かない人は「関係未確認」にする
+  const sure = { ...doc, couples: doc.couples.filter((c) => c.status !== 'unconfirmed'), parentLinks: doc.parentLinks.filter((l) => l.kind !== 'unconfirmed') };
+  const cat = classify(sure);
+  const all = classify(doc);
+  const linked = connectedTo(sure, doc.rootId);
+  for (const id of Object.keys(cat)) if (cat[id] === 'other' && (all[id] !== 'other' || !linked.has(id))) cat[id] = 'unconfirmed';
+  return cat;
+}
+
+function classify(doc) {
   const cat = Object.fromEntries(doc.persons.map((p) => [p.id, 'other']));
   const root = doc.rootId;
   if (!person(doc, root)) return cat;

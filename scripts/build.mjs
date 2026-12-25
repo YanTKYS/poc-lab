@@ -1,6 +1,6 @@
 // GitHub Pages / IIS 向けの静的ファイル一式を dist/ に出力する。
 // 依存ライブラリは node_modules からコピーし、実行時に外部CDNを参照しない。
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -8,7 +8,7 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const dist = path.join(root, 'dist');
 
 // 公開するPoCフォルダ。新しいPoCを追加したらここに追記する。
-const POCS = ['pele', 'pdf-stamp', 'family-support-diagram', 'inheritance-diagram'];
+const POCS = ['pele', 'pdf-stamp', 'family-support-diagram', 'accident-diagram', 'inheritance-diagram'];
 
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
@@ -79,4 +79,17 @@ for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(p
 await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(olDist, 'vendor', 'fflate.js'));
 await cp(path.join(modules, 'fflate/LICENSE'), path.join(olDist, 'vendor', 'LICENSE-fflate.txt'));
 
-console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate})`);
+// accident-diagram: 背景PDFの描画に使う PDF.js（古いブラウザ向けのビルド）を vendor/ に配置する。
+// IIS が既定で配信しない拡張子（.mjs・.bcmap）は、.js・.bin に変える。
+const adVendor = path.join(dist, 'accident-diagram', 'vendor');
+const pdfjs = path.join(modules, 'pdfjs-dist');
+await mkdir(path.join(adVendor, 'cmaps'), { recursive: true });
+versions.pdfjs = await installedVersion('pdfjs-dist');
+for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, `legacy/build/${f}.min.mjs`), path.join(adVendor, `${f}.min.js`));
+await cp(path.join(pdfjs, 'LICENSE'), path.join(adVendor, 'LICENSE-pdfjs.txt'));
+await cp(path.join(pdfjs, 'cmaps/LICENSE'), path.join(adVendor, 'cmaps', 'LICENSE-cmaps.txt'));
+for (const f of await readdir(path.join(pdfjs, 'cmaps'))) {
+  if (f.endsWith('.bcmap')) await cp(path.join(pdfjs, 'cmaps', f), path.join(adVendor, 'cmaps', f.replace(/\.bcmap$/, '.bin')));
+}
+
+console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);
