@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>事故状況見取図 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <header>
+    <h1>事故状況見取図 <small>PoC</small></h1>
+    <div class="bar" role="toolbar" aria-label="ファイルと編集">
+      <button type="button" id="new">新規</button>
+      <button type="button" id="open">開く</button>
+      <button type="button" id="save">作業ファイルを保存</button>
+      <span class="sep"></span>
+      <button type="button" id="undo">元に戻す</button>
+      <button type="button" id="redo">やり直す</button>
+      <span class="sep"></span>
+      <button type="button" id="output" class="primary">画像・PDFに出力</button>
+    </div>
+    <a href="../">PoC Lab</a>
+  </header>
+  <noscript>JavaScript を有効にしてください。</noscript>
+
+  <div class="layout">
+    <nav id="palette" aria-label="部品"></nav>
+    <main>
+      <div class="bar view" role="toolbar" aria-label="表示">
+        <button type="button" id="zoom-out" aria-label="縮小">−</button>
+        <output id="zoom">100%</output>
+        <button type="button" id="zoom-in" aria-label="拡大">＋</button>
+        <button type="button" id="fit">全体を表示</button>
+        <label>吸着 <select id="snap"><option value="0">なし</option><option value="25" selected>2.5mm</option><option value="50">5mm</option></select></label>
+        <label><input type="checkbox" id="lock-roads" checked> 道路を固定</label>
+        <label><input type="checkbox" id="mono"> 白黒で確認</label>
+      </div>
+      <div id="canvas"></div>
+      <p id="status" role="status"></p>
+    </main>
+    <aside id="panel" aria-label="設定"></aside>
+  </div>
+
+  <dialog id="start" aria-labelledby="start-title">
+    <h2 id="start-title">どこから作りますか</h2>
+    <p class="note">検証用の試作です。入力や画像は、この端末の中だけで扱い、送信も自動保存もしません。残すには「作業ファイルを保存」を使ってください。</p>
+    <fieldset class="inline"><legend>用紙（A4）</legend>
+      <label><input type="radio" name="orientation" value="landscape" checked> 横</label>
+      <label><input type="radio" name="orientation" value="portrait"> 縦</label>
+    </fieldset>
+    <h3>道路の形</h3>
+    <div id="templates" class="cards"></div>
+    <h3>手元のファイル</h3>
+    <div class="bar">
+      <button type="button" id="start-bg">地図・図面・写真を背景にする</button>
+      <button type="button" id="start-open">作業ファイルを開く</button>
+    </div>
+    <h3>見本（すべて架空）</h3>
+    <div id="samples" class="bar"></div>
+    <div class="end"><button type="button" class="close">閉じる</button></div>
+  </dialog>
+
+  <dialog id="export" aria-labelledby="export-title">
+    <h2 id="export-title">画像・PDFに出力</h2>
+    <div class="export">
+      <div>
+        <fieldset><legend>画像の範囲</legend>
+          <label><input type="radio" name="range" value="frame" checked> 余白を除く（貼り付け向き）</label>
+          <label><input type="radio" name="range" value="page"> 用紙全体</label>
+        </fieldset>
+        <label>貼り付ける幅（mm） <input type="number" id="width" min="50" max="400" value="150"></label>
+        <label>PNGの細かさ <select id="dpi"><option value="200">200dpi</option><option value="300" selected>300dpi</option><option value="600">600dpi</option></select></label>
+        <label><input type="checkbox" id="export-mono"> 白黒にする</label>
+        <p id="checks"></p>
+        <div class="stack">
+          <button type="button" id="png" class="primary">PNGを保存</button>
+          <button type="button" id="copy">画像をコピー</button>
+          <button type="button" id="svg">SVGを保存</button>
+          <button type="button" id="print">印刷・PDFに保存（A4）</button>
+        </div>
+        <p id="copy-help" class="note">右の画像を右クリックして「画像をコピー」を選ぶと、Word や Excel に貼り付けられます。</p>
+        <p class="note">出力した画像には、注記・背景の写真・車両番号などがそのまま含まれます。渡す相手を確認してください。</p>
+      </div>
+      <figure><img id="preview" alt="出力する画像"></figure>
+    </div>
+    <div class="end"><button type="button" class="close">閉じる</button></div>
+  </dialog>
+
+  <input type="file" id="file-json" accept=".json,application/json" hidden>
+  <input type="file" id="file-bg" accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf" hidden>
+  <div id="paper"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

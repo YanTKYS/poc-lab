@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1012" viewBox="0 0 1600 1012" font-family="IPAGothic, sans-serif">
+  <!-- 自作の架空の平面図。実在の施設ではない。plan.png と plan.pdf はこのファイルから作成 -->
+  <rect width="1600" height="1012" fill="#dfe8d8"/>
+  <path d="M0 506H1600M900 506V1012" stroke="#555" stroke-width="168" fill="none"/>
+  <path d="M0 506H1600M900 506V1012" stroke="#f1f1ee" stroke-width="160" fill="none"/>
+  <g fill="#f7efe0" stroke="#555" stroke-width="4">
+    <rect x="120" y="90" width="620" height="250"/><rect x="1080" y="70" width="400" height="270"/>
+    <path d="M1080 680h420v230h-240v-90h-180z"/>
+  </g>
+  <g fill="#b9d3a9" stroke="#6b8a5a" stroke-width="3"><circle cx="830" cy="200" r="45"/><circle cx="930" cy="260" r="38"/><circle cx="720" cy="760" r="40"/><circle cx="720" cy="880" r="40"/></g>
+  <g font-size="34" text-anchor="middle" fill="#333"><text x="430" y="228">架空センター 本館</text><text x="1280" y="215">倉庫棟</text><text x="1290" y="765">別館</text></g>
+</svg>
