@@ -13,6 +13,7 @@
     "@playwright/test": "1.56.1",
     "fflate": "0.8.3",
     "mermaid": "12.1.0",
+    "pdfjs-dist": "6.5.438",
     "pele": "1.13.0"
   }
 }

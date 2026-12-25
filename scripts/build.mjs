@@ -1,6 +1,6 @@
 // GitHub Pages / IIS 向けの静的ファイル一式を dist/ に出力する。
 // 依存ライブラリは node_modules からコピーし、実行時に外部CDNを参照しない。
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -79,4 +79,25 @@ for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(p
 await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(olDist, 'vendor', 'fflate.js'));
 await cp(path.join(modules, 'fflate/LICENSE'), path.join(olDist, 'vendor', 'LICENSE-fflate.txt'));
 
-console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate})`);
+// field-photo-report: 画面・処理・架空のサンプルと、fflate・pdf.js を配置する。検証用の道具は公開しない。
+const fp = path.join(root, 'field-photo-report');
+const fpVendor = path.join(dist, 'field-photo-report', 'vendor');
+await mkdir(path.join(fpVendor, 'pdfjs'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(fp, f), path.join(dist, 'field-photo-report', f), { recursive: true });
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(fpVendor, 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(fpVendor, 'LICENSE-fflate.txt'));
+versions.pdfjs = await installedVersion('pdfjs-dist');
+const pj = path.join(modules, 'pdfjs-dist');
+await cp(path.join(pj, 'LICENSE'), path.join(fpVendor, 'LICENSE-pdfjs.txt'));
+// .mjs は IIS の既定の MIME に無いことがあるため .js にする
+for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pj, 'legacy/build', `${f}.min.mjs`), path.join(fpVendor, 'pdfjs', `${f}.min.js`));
+// 日本語の文字対応表・標準フォント・画像の復号。IIS が配信しない拡張子があるため .bin を付ける（ライセンス文書はそのまま）
+for (const d of ['cmaps', 'standard_fonts', 'wasm']) {
+  await mkdir(path.join(fpVendor, 'pdfjs', d), { recursive: true });
+  for (const f of await readdir(path.join(pj, d))) {
+    if (/quickjs/i.test(f)) continue; // PDF内のスクリプトを動かす部品は使わない
+    await cp(path.join(pj, d, f), path.join(fpVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : f.endsWith('.js') ? f : `${f}.bin`));
+  }
+}
+
+console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);
