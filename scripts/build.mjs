@@ -71,6 +71,14 @@ versions.fflate = await installedVersion('fflate');
 await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(iwDist, 'vendor', 'fflate.js'));
 await cp(path.join(modules, 'fflate/LICENSE'), path.join(iwDist, 'vendor', 'LICENSE-fflate.txt'));
 
+// office-layout: 画面・処理・架空のサンプルだけを配置する。検証用の道具と fixtures は公開しない。
+const ol = path.join(root, 'office-layout');
+const olDist = path.join(dist, 'office-layout');
+await mkdir(path.join(olDist, 'vendor'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(ol, f), path.join(olDist, f), { recursive: true });
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(olDist, 'vendor', 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(olDist, 'vendor', 'LICENSE-fflate.txt'));
+
 // accident-diagram: 背景PDFの描画に使う PDF.js（古いブラウザ向けのビルド）を vendor/ に配置する。
 // IIS が既定で配信しない拡張子（.mjs・.bcmap）は、.js・.bin に変える。
 const adVendor = path.join(dist, 'accident-diagram', 'vendor');
