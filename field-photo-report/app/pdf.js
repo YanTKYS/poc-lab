@@ -10,23 +10,21 @@ async function load() {
   return lib;
 }
 
-// IIS が既定で配信しない拡張子（.bcmap・.wasm など）は、ビルド時に .bin を付けて置いてある
-class DataFactory {
-  constructor({ cMapUrl, standardFontDataUrl, wasmUrl }) { Object.assign(this, { cMapUrl, standardFontDataUrl, wasmUrl }); }
-
-  async fetch({ kind, filename }) {
-    const res = await fetch(`${this[kind]}${filename}.bin`);
-    if (!res.ok) throw new Error(`${filename} を読み込めません`);
-    return new Uint8Array(await res.arrayBuffer());
-  }
+// IIS が既定で配信しない拡張子（.bcmap・.pfb など）は、ビルド時に .bin を付けて置いてある
+async function read(dir, name) {
+  const res = await fetch(`${base}${dir}/${name}.bin`);
+  if (!res.ok) throw new Error(`${name} を読み込めません`);
+  return new Uint8Array(await res.arrayBuffer());
 }
+class CMaps { async fetch({ name }) { return { cMapData: await read('cmaps', `${name}.bcmap`), isCompressed: true }; } }
+class Fonts { async fetch({ filename }) { return read('standard_fonts', filename); } }
 
 export async function openPdf(bytes) {
   const pdfjs = await load();
   try {
     return await pdfjs.getDocument({
-      data: bytes, enableXfa: false, BinaryDataFactory: DataFactory, useWorkerFetch: false,
-      cMapUrl: `${base}cmaps/`, cMapPacked: true, standardFontDataUrl: `${base}standard_fonts/`, wasmUrl: `${base}wasm/`,
+      data: bytes, enableXfa: false, isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMaps, StandardFontDataFactory: Fonts,
+      cMapUrl: `${base}cmaps/`, cMapPacked: true, standardFontDataUrl: `${base}standard_fonts/`,
     }).promise;
   } catch (e) {
     throw new Error(e?.name === 'PasswordException' ? 'パスワード付きのPDFは取り込めません' : 'PDFを開けませんでした');
@@ -40,7 +38,7 @@ export async function pdfPageToPng(doc, pageNo, max = 3500) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(viewport.width);
   canvas.height = Math.round(viewport.height);
-  await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport, background: '#ffffff' }).promise;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport, background: '#ffffff' }).promise;
   const blob = await new Promise((r) => { canvas.toBlob(r, 'image/png'); });
   canvas.width = 0;
   return blob;
