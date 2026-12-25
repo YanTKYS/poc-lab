@@ -8,6 +8,8 @@ import { contentTypes, CORE, coreProps, esc, HEAD, R_NS, rels } from './xml.js';
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const twip = (mm) => Math.round((mm * 1440) / 25.4);
 const PAPER = { A4: [210, 297], A3: [297, 420] };
+// 引継ぎ資料に載せる「済んでいない」対応状況。言葉が一致するものだけを拾い、内容からは判定しない
+export const OPEN_STATUS = ['未対応', '対応中', '対処要', '対処中', '処理中', '継続中'];
 const COLOR = { title: '1B1F24', body: '1B1F24', sub: '4A5360', before: '7A3B00' };
 
 const run = (text, { bold, strike, color, size } = {}) => {
@@ -78,8 +80,12 @@ export function buildDocx(project, view, sel, { title, at, kind }) {
   ]) : text('事案の登録はありません。')) + text('事案の状況は利用者が指定したものです（記録から自動で判定していません）。', { size: 8.5, color: COLOR.sub });
 
   if (kind === 'handover') {
-    const open = sel.rows.filter((e) => e.rec.verify === 'no' && !e.cancelled);
-    body += h(`${project.settings.verify.no}の記録（${open.length}件）`) + (open.length ? recordTable(open) : text('ありません。'));
+    const live = sel.rows.filter((e) => !e.cancelled);
+    const open = live.filter((e) => OPEN_STATUS.includes(e.rec.status));
+    const blankStatus = live.filter((e) => !e.rec.status).length;
+    body += h(`対応が済んでいない記録（${open.length}件）`) + text(`${l('status')}が${OPEN_STATUS.map((s) => `「${s}」`).join('')}の記録です。ほかの言葉で入れた記録は載りません。${blankStatus ? `${l('status')}が未入力の記録が、ほかに${blankStatus}件あります。` : ''}`, { size: 8.5, color: COLOR.sub }) + (open.length ? recordTable(open) : text('ありません。'));
+    const doubt = live.filter((e) => e.rec.verify === 'no');
+    body += h(`${project.settings.verify.no}の記録（${doubt.length}件）`) + (doubt.length ? recordTable(doubt) : text('ありません。'));
     body += h('引継ぎ事項（記入欄）') + blank(['引き継ぐこと', '期限・相手', '担当']);
   }
   body += h('時系列一覧') + (sel.rows.length ? recordTable(sel.rows) : text('条件に合う記録がありません。'));

@@ -119,6 +119,17 @@ test('様式の違うファイルの取り込み：見出し・結合・日付�
   expect(d.rows.map((r) => [time(r), r.values.place, r.values.importance])[0]).toEqual(['2026/06/08 8:32', '認証サーバー', 'high']);
 });
 
+test('公開されている様式の列名を、対応付けの推測で読める', () => {
+  const guess = (names) => Object.fromEntries(Object.entries(I.guessMapping(names)).map(([k, x]) => [names[x], k]));
+  // 山ノ内町のマニュアルにある長野県防災情報システムの入力項目
+  expect(guess(['受信日時', '件名', '発信元', '手段', '情報内容', '重要度', '区分', '対処状況'])).toEqual({ 受信日時: 'received.d', 件名: 'title', 発信元: 'source', 手段: 'method', 情報内容: 'body', 重要度: 'importance', 区分: 'category', 対処状況: 'status' });
+  // 青森市の情報収集カード
+  expect(guess(['管理番号', '受信時刻', '情報提供元', '受信者', '手段', '重要度', '区分', '内容', '位置情報', '処置担当部署', '処置（結果）'])).toEqual({ 管理番号: 'srcNo', 受信時刻: 'received.t', 情報提供元: 'source', 受信者: 'to', 手段: 'method', 重要度: 'importance', 区分: 'category', 内容: 'body', 位置情報: 'place', 処置担当部署: 'dept', '処置（結果）': 'action' });
+  // 厚生労働省サイト掲載の様式と、国土交通省の指針の例
+  expect(guess(['時刻', '発', '受', '内容'])).toEqual({ 時刻: 'occurred.t', 発: 'source', 受: 'to', 内容: 'body' });
+  expect(guess(['いつ', '誰が', '誰に', '何を（どのような行動・対応を、誰・どこに対して）', '実施のキッカケ', '備考'])).toMatchObject({ いつ: 'occurred.d', 誰が: 'source', 誰に: 'to' });
+});
+
 test('日付のない記録：時刻が戻っても、指定しない限り翌日にしない', () => {
   const rows = [['時刻', '内容'], ['10月12日'], ['23:50', 'あ'], ['0:10', 'い'], ['0:20', 'う']].map((r) => [...r, '', ''].slice(0, 2).map((s) => ({ s })));
   const run = (o) => I.convert({ rows, merged: [] }, { header: 0, headerCount: 1, map: { 'occurred.t': 0, body: 1 }, year: '2026', carry: true, firstDate: '', midnight: false, extras: true, ...o }, M.newProject());
@@ -469,6 +480,8 @@ test('Word・PowerPoint：絞り込んだ全件・全文が入り、条件と除
     expect(t).not.toContain('ひばり橋付近で道路冠水');
     expect(t).toContain('絞り込み：事案＝J003 土砂崩れ（やまびこ地区）');
     expect(t).toContain('5件を表示（全32件、除外27件）');
+    // 引継ぎ資料には、対応が済んでいない記録を別に載せる
+    if (kind === 'handover') expect(t).toContain('対応が済んでいない記録（3件）');
     expect(t).toContain(kind === 'review' ? 'やっておけばよかったこと' : '引き継ぐこと');
     expect(xml).toContain('<w:pgSz w:w="16838" w:h="23811"/>');
     expect(xml).toContain('<w:tblHeader/>');
