@@ -107,4 +107,12 @@ for (const d of ['cmaps', 'standard_fonts']) {
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(fpVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
 
+// chronology: 画面・処理・架空の取り込み用ファイルと、fflate を配置する。検証用の道具は公開しない。
+const cr = path.join(root, 'chronology');
+const crVendor = path.join(dist, 'chronology', 'vendor');
+await mkdir(crVendor, { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(cr, f), path.join(dist, 'chronology', f), { recursive: true });
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(crVendor, 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(crVendor, 'LICENSE-fflate.txt'));
+
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);
