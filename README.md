@@ -11,6 +11,7 @@
 | BeatAPI 無料テキストモデル比較 | [`beatapi/`](beatapi/README.md) | 許可済みの無料 3 モデルを手動 Actions で 1 つずつ要約・分類評価 | 3モデル初回実測済み・DeepSeekのみ簡易判定合格 |
 | 庁内照会・回答集約 | [`inquiry-workflow/`](inquiry-workflow/README.md) | ① 架空の原票Excelで、様式を保ったまま指定セルだけへ書き戻せるかを検証（[記録](inquiry-workflow/EXCEL.md)）② 割当て→回答→差戻し→集約→確認用Excel（ドラフト）出力を操作できるWeb試作（デモ専用） | ①条件付き採用（Excel実機は未確認）／②試作・評価待ち |
 | PDFスタンプ作成（Acrobat Reader用） | [`pdf-stamp/`](pdf-stamp/README.md) | 無償版 Acrobat Reader で使う収受印（当日／日付指定）、回覧印（役職名付き／氏名欄付き）、テキスト印のスタンプPDFを、ブラウザだけで生成する | 収受印・役職名付き回覧印は利用者の実機確認で成功（benri へ移植済み）／氏名欄付き回覧印・テキスト印は Reader実機未確認 |
+| 執務室レイアウト作成 | [`office-layout/`](office-layout/README.md) | Excelの座席表・配置図（セル・図形・混在）を部品として読み込み、動かして元のブックへ書き戻せるかを検証する | 条件付きで実用化可能（Excel実機・実際の配置図は未確認） |
 | 相続関係説明図 | [`inheritance-diagram/`](inheritance-diagram/README.md) | 人物と親族関係の登録から関係図を自動で作り、手で直して、印刷・PDF・PNG・SVG・編集可能なPPTXに出す（相続人の判定はしない） | 条件付き（自動テストと Linux の Chromium で確認。Windows・PowerPoint・閉域IIS は未確認、法務局の様式の原本も未照合） |
 
 ## 方針
@@ -29,6 +30,7 @@ pele/                   Pele 比較 PoC（README.md に検証結果）
 beatapi/                BeatAPI 比較 CLI（Pages 非公開、外部依存なし）
 inquiry-workflow/       庁内照会PoC（Web試作は Pages 公開、Excel入出力の検証コード・記録は非公開）
 pdf-stamp/              PDFスタンプ作成PoC（依存ライブラリなし。README.md に構造・実機確認手順）
+office-layout/          執務室レイアウトPoC（検証用の道具と fixtures は非公開）
 inheritance-diagram/    相続関係説明図PoC（依存ライブラリなし。README.md に仕様・検証結果）
 scripts/build.mjs       dist/ へ静的ファイルを出力（ライブラリを vendor/ にコピー）
 scripts/serve.mjs       dist/ を /poc-lab/ のサブパスで配信するローカル確認用サーバー
