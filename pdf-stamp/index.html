@@ -11,8 +11,8 @@
   <main>
     <p class="home"><a href="../">PoC Lab</a></p>
     <h1>PDFスタンプ作成（Acrobat Reader用） PoC</h1>
-    <p>無償版 Acrobat Reader の「スタンプ」に追加できる、収受印と回覧印のPDFを作ります。収受印のPDFには「当日」と「日付指定」の2種類が入ります。</p>
-    <p class="note"><strong>検証用の試作です。</strong>日付指定・保存後の表示・印刷などは、Reader 実機での確認が済んでいません。スタンプは見た目だけの印で、電子署名・本人認証・回覧管理の機能はありません。入力内容は保存も送信もされません。</p>
+    <p>無償版 Acrobat Reader の「スタンプ」に追加できる、収受印・回覧印・テキスト印のPDFを作ります。収受印のPDFには「当日」と「日付指定」の2種類が入ります。</p>
+    <p class="note"><strong>検証用の試作です。</strong>回覧印（氏名欄付き）とテキスト印は、Reader 実機では未確認です。スタンプは見た目だけの印で、電子署名・本人認証・回覧管理の機能はありません。入力内容は保存も送信もされません。</p>
     <noscript>JavaScript を有効にしてください。</noscript>
 
     <div class="layout">
@@ -20,7 +20,9 @@
         <fieldset class="kind">
           <legend>印の種類</legend>
           <label><input type="radio" name="kind" value="receipt" checked> 収受印</label>
-          <label><input type="radio" name="kind" value="circulation"> 回覧印</label>
+          <label><input type="radio" name="kind" value="circulation"> 回覧印（役職名付き）</label>
+          <label><input type="radio" name="kind" value="names"> 回覧印（氏名欄付き）</label>
+          <label><input type="radio" name="kind" value="text"> テキスト印（自由記入）</label>
         </fieldset>
         <fieldset id="receipt-fields">
           <label for="department">所属名（16文字まで）</label>
@@ -39,6 +41,36 @@
           <input id="slot-width" type="number" value="15" min="8" max="40" step="0.5" required>
           <label for="title-width">役職名欄の幅（mm、4〜15）</label>
           <input id="title-width" type="number" value="5" min="4" max="15" step="0.5" required>
+        </fieldset>
+        <fieldset id="names-fields" hidden disabled>
+          <div class="pair">
+            <div><label for="rows">行数（1〜5）</label><input id="rows" type="number" value="2" min="1" max="5" step="1" required></div>
+            <div><label for="columns">列数（1〜10）</label><input id="columns" type="number" value="5" min="1" max="10" step="1" required></div>
+          </div>
+          <p class="hint">1行は、氏名欄とその下の押印欄の組です。</p>
+          <p class="label">氏名（空欄でも作成できます）</p>
+          <div id="names"></div>
+          <label for="cell-width">セルの幅（mm、10〜40）</label>
+          <input id="cell-width" type="number" value="20" min="10" max="40" step="0.5" required>
+          <label for="name-height">氏名欄の高さ（mm、3〜10）</label>
+          <input id="name-height" type="number" value="5" min="3" max="10" step="0.5" required>
+          <label for="slot-height">押印欄の高さ（mm、8〜40）</label>
+          <input id="slot-height" type="number" value="15" min="8" max="40" step="0.5" required>
+        </fieldset>
+        <fieldset id="text-fields" hidden disabled>
+          <label for="text">印にする文字（改行できます）</label>
+          <textarea id="text" rows="3" aria-describedby="text-note">添付資料は以下に格納しています。
+共通事務 ＞ サンプル ＞ 2026年度</textarea>
+          <p id="text-note" class="hint">2行程度が目安です。長いときは、寸法に収まるまで文字を小さくします。</p>
+          <label for="text-height">全体の高さ（mm、5〜50）</label>
+          <input id="text-height" type="number" value="15" min="5" max="50" step="0.5" required>
+          <label for="text-width">全体の幅（mm、20〜200）</label>
+          <input id="text-width" type="number" value="100" min="20" max="200" step="0.5" required>
+          <label for="text-align">文字の位置</label>
+          <select id="text-align">
+            <option value="center">中央揃え</option>
+            <option value="left">左揃え</option>
+          </select>
         </fieldset>
         <label for="color">色</label>
         <input id="color" type="color" value="#000000">
@@ -63,21 +95,32 @@
     <h2>Reader への追加</h2>
     <ol>
       <li>Acrobat Reader を終了する。</li>
-      <li>作成したPDFを <code>%AppData%\Adobe\Acrobat\DC\Stamps</code> に置く（環境によっては <code>%AppData%\Adobe\Reader\DC\Stamps</code>）。フォルダがなければ作る。以前に作ったスタンプPDFがあれば、先に削除する。</li>
-      <li>Reader を起動し、スタンプの一覧から「収受印（PoC）」または「回覧印（PoC）」（英字の場合は「Receipt Stamp PoC」「Circulation Stamp PoC」）の中の印影を選んで押す。</li>
+      <li>作成したPDFを <code>%AppData%\Adobe\Acrobat\DC\Stamps</code> に置く（環境によっては <code>%AppData%\Adobe\Reader\DC\Stamps</code>）。フォルダがなければ作る。同じ印を作り直したときは、先に古いPDFを削除する。</li>
+      <li>Reader を起動し、スタンプの一覧から「収受印（PoC）」など、下の表の名前の中にある印影を選んで押す。</li>
     </ol>
-    <p>収受印と回覧印は別々のPDFです。両方使うときは、両方を同じフォルダに置きます。</p>
+    <table>
+      <thead><tr><th scope="col">印の種類</th><th scope="col">一覧に出る名前</th><th scope="col">英字を選んだとき</th></tr></thead>
+      <tbody>
+        <tr><td>収受印</td><td>収受印（PoC）</td><td>Receipt Stamp PoC</td></tr>
+        <tr><td>回覧印（役職名付き）</td><td>回覧印（PoC）</td><td>Circulation Stamp PoC</td></tr>
+        <tr><td>回覧印（氏名欄付き）</td><td>氏名欄付き回覧印（PoC）</td><td>Name Circulation Stamp PoC</td></tr>
+        <tr><td>テキスト印</td><td>テキスト印（PoC）</td><td>Text Stamp PoC</td></tr>
+      </tbody>
+    </table>
+    <p>種類ごとに別々のPDFです。使うものを、すべて同じフォルダに置きます。</p>
     <p>Reader の「カスタムスタンプを作成」からは登録しないでください。日付の自動入力が失われることがあります。</p>
 
     <h2>押すとき</h2>
     <ul>
       <li><strong>収受印（当日）</strong>：端末の今日の日付が和暦で入ります。</li>
       <li><strong>収受印（日付指定）</strong>：日付の入力を求めます。<code>8.4.1</code> の形（令和の年.月.日）で入れてください。キャンセルすると日付が <code>--.--.--</code> のまま置かれるので、そのスタンプは選んで削除してください。</li>
-      <li><strong>回覧印</strong>：空の押印欄が付きます。日付や名前の入力は求めません。</li>
+      <li><strong>回覧印・テキスト印</strong>：作成したときの内容のまま付きます。押すときに文字や氏名は変えられません。変えるときは、PDFを作り直してください。</li>
+      <li>印刷するときは、倍率を100%（実際のサイズ）にしてください。縮小すると印の寸法も変わります。</li>
     </ul>
 
     <h2>使う前に</h2>
     <ul>
+      <li>氏名や格納先を入れて作ったPDFには、その内容が残ります。渡す相手に注意してください。</li>
       <li>受け取った通知PDFの原本は、スタンプを押さずに別に保管してください。</li>
       <li>電子署名付き・編集制限付きのPDFには、押せない、または署名の検証結果に影響することがあります。</li>
       <li>文書取扱規程に合うかどうかは、運用する側で確認してください。</li>

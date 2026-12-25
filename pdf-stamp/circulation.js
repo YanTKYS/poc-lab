@@ -6,14 +6,16 @@ export const MAX_SLOTS = 5;
 export const MAX_WIDTH_MM = 420; // A3の長辺
 export const MIN_TEXT_MM = 1.8; // 約5pt。これより小さい文字は、読めるか確かめるよう案内する
 
+export const TOO_SMALL_MM = 1; // テキスト印・氏名欄では、これより小さいと読めないため作成しない
+
 export const defaultItems = () => [
   { title: '参事・課長', slots: 1 },
   { title: '主幹・係長', slots: 1 },
   { title: '係員', slots: 2 },
 ];
 
-const OUTER_LINE = 0.4;
-const INNER_LINE = 0.25;
+export const OUTER_LINE = 0.4;
+export const INNER_LINE = 0.25;
 
 // 押印欄は「マス数 × 1マス分の幅」の1つの空白欄で、内側に区切り線は持たない
 export function circulationLayout({ items, heightMm, slotWidthMm, titleWidthMm }) {
@@ -49,11 +51,18 @@ export function fitVertical(count, width, height) {
 }
 
 // 異体字セレクタ・結合文字を、もとの文字と分けずに1文字として扱う
-const splitChars = (text) => Array.from(new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text), (s) => s.segment);
+export const splitChars = (text) => Array.from(new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text), (s) => s.segment);
 
 const FONT = '"Yu Gothic", "Meiryo", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", sans-serif';
 const ROTATED_CHARS = /^[ー－―‐\-—–〜～~…‥（）()「」『』【】〔〕［］[\]〈〉《》＜＞<>：:；;＝=]$/;
 const SMALL_KANA = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]$/;
+
+// テキスト印・氏名欄用に、100pxのフォントを指定する。上下の中央に置くためのベースライン位置を返す
+export function useFont(ctx) {
+  ctx.font = `500 100px ${FONT}`;
+  const m = ctx.measureText('国');
+  return (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+}
 
 function drawVerticalText(ctx, text, x, y, width, height) {
   const chars = splitChars(text.trim());
@@ -92,8 +101,7 @@ export function drawTitles(ctx, layout) {
   return Math.min(...sizes);
 }
 
-export function drawCirculation(ctx, layout) {
-  const { outer, inner } = circulationLines(layout);
+export function strokeLines(ctx, { outer, inner }) {
   ctx.lineWidth = outer.width;
   ctx.strokeRect(...outer.rect);
   ctx.lineWidth = inner.width;
@@ -103,5 +111,9 @@ export function drawCirculation(ctx, layout) {
     ctx.lineTo(x2, y2);
     ctx.stroke();
   }
+}
+
+export function drawCirculation(ctx, layout) {
+  strokeLines(ctx, circulationLines(layout));
   return drawTitles(ctx, layout);
 }
