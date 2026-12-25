@@ -82,6 +82,8 @@ async function output(page, kind, options = {}) {
 /** 図面の mm の位置を、画面の座標にする */
 const at = (page, x, y) => page.evaluate(([a, b]) => { const m = document.querySelector('#canvas').getScreenCTM(); return { x: a * m.a + m.e, y: b * m.d + m.f }; }, [x, y]);
 async function dragOn(page, from, to) {
+  // 直前の操作による画面の変化が、図面の表示に反映されるのを待つ
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }));
   const a = await at(page, ...from);
   const b = await at(page, ...to);
   await page.mouse.move(a.x, a.y);

@@ -282,7 +282,7 @@ function render() {
   }
   $('undo').disabled = !history.undo.length;
   $('redo').disabled = !history.redo.length;
-  $('dirty').textContent = store.dirty ? '未保存の変更があります' : '';
+  $('dirty').classList.toggle('clean', !store.dirty);
 }
 
 // ---- 取り込み ----

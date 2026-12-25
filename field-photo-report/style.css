@@ -18,6 +18,7 @@ header > .primary { margin-left: auto; font-weight: 700; }
 h1 { margin: 0; font-size: 17px; }
 h1 small { font-size: 12px; font-weight: 400; color: var(--muted); }
 #dirty { color: var(--warn); font-size: 12px; }
+#dirty.clean { visibility: hidden; } /* 場所は空けておく。表示の有無で図面の位置が動かないようにするため */
 #info { padding: 6px 12px; gap: 6px 14px; }
 #info label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 #info .wide { flex: 1 1 220px; }
