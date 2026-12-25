@@ -9,6 +9,7 @@ import * as Q from '../chronology/src/query.js';
 import * as I from '../chronology/src/importer.js';
 import { layoutDiagram, PAPERS } from '../chronology/src/diagram.js';
 import { buildDocx } from '../chronology/src/docx.js';
+import { buildXlsx } from '../chronology/src/xlsx.js';
 import { bulk, SAMPLES } from '../chronology/src/samples.js';
 import { decodeText, parseDelimited } from '../chronology/src/table.js';
 import { formatTime, fromInputs, fromSerial, parseTimeCell, parseTimeText, timeValue } from '../chronology/src/time.js';
@@ -520,6 +521,24 @@ test('引継ぎ資料：独自の対応状況・未入力・確認状況の未�
   });
   expect(xml).toContain('未入力 1件を含む');
   expect(sections['時系列一覧']).toHaveLength(9);
+});
+
+test('絞り込みで除外が0件でも、記録のない対象外の事案を出力しない', () => {
+  let p = M.addCase(M.newProject(), { name: '事案A' }).project;
+  p = M.addCase(p, { name: '範囲外事案名', status: '範囲外状況', note: '範囲外メモ' }).project;
+  p = M.addRecord(p, { occurred: timeValue({ d: '2026-10-12', t: '10:00' }), title: '件名', dept: '土木課', caseId: 'J001' }).project;
+  const outputs = (view) => {
+    const sel = Q.select(p, view);
+    expect(sel.excluded).toBe(0);
+    const opt = { title: '題名', at: timeValue({ d: '2026-10-12', t: '11:00' }) };
+    return [buildXlsx(p, view, sel, opt).files, ...['handover', 'review'].map((kind) => buildDocx(p, view, sel, { ...opt, kind }))].map((f) => Object.values(f).join('\n'));
+  };
+  const base = Q.defaultView();
+  for (const f of [{ caseId: 'J001' }, { dept: '土木課' }, { text: '件名' }, { from: '2026-10-12' }, { to: '2026-10-12' }]) {
+    for (const s of outputs({ ...base, filter: { ...base.filter, ...f } })) { expect(s, JSON.stringify(f)).not.toContain('範囲外'); expect(s).toContain('事案A'); }
+  }
+  for (const s of outputs({ ...base, hideCancelled: true })) expect(s).not.toContain('範囲外');
+  for (const s of outputs(base)) expect(s).toContain('範囲外メモ'); // 絞り込まなければ、記録のない事案も載る
 });
 
 test('絞り込んだ出力と表示に、対象外の事案・メモ・関連先の内容を含めない', async ({ page }) => {

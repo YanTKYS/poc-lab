@@ -101,7 +101,7 @@ export function buildXlsx(project, view, sel, { title, at }) {
   const groups = groupByCase(project, sel.rows);
   add('事案別一覧', [{ name: '事案', width: 17, get: (e) => display(project, 'caseId', e.rec.caseId) || '（未分類）' }, { name: '事案の状況', width: 9, get: (e) => caseOf(project, e.rec.caseId)?.status ?? '' }, ...main.filter((c) => c.name !== '事案')], groups.flatMap((g) => g.rows), info);
   add('全項目', all, sel.rows, info);
-  add('事案', [{ name: '事案ID', width: 9, get: (c) => c.id }, { name: '事案名', width: 30, get: (c) => c.name }, { name: '事案の状況', width: 12, get: (c) => c.status }, { name: '表示範囲の記録数', width: 12, get: (c) => String(sel.rows.filter((e) => e.rec.caseId === c.id).length) }, { name: 'メモ', width: 50, get: (c) => c.note }], casesInScope(project, sel), info);
+  add('事案', [{ name: '事案ID', width: 9, get: (c) => c.id }, { name: '事案名', width: 30, get: (c) => c.name }, { name: '事案の状況', width: 12, get: (c) => c.status }, { name: '表示範囲の記録数', width: 12, get: (c) => String(sel.rows.filter((e) => e.rec.caseId === c.id).length) }, { name: 'メモ', width: 50, get: (c) => c.note }], casesInScope(project, view, sel), info);
   const revs = project.revisions.filter((v) => ids.has(v.target));
   if (revs.length) {
     add('訂正・取消', [{ name: '訂正ID', width: 8, get: (v) => v.id }, { name: '対象の記録ID', width: 10, get: (v) => v.target }, { name: '種別', width: 7, get: (v) => (v.type === 'cancel' ? '取消' : '訂正') }, { name: '訂正の記録日', width: 14, get: (v) => ({ date: v.at.d }) }, { name: '訂正の記録時刻', width: 9, get: (v) => ({ time: v.at.t }) },

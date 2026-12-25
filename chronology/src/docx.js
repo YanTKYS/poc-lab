@@ -1,6 +1,6 @@
 // 引継ぎ資料・事後検証資料を、編集できる DOCX（表と段落）にする。戻り値は { パス: 文字列 }
 import { label } from './model.js';
-import { AXIS_NAME, basisLines, casesInScope, groupByCase } from './query.js';
+import { AXIS_NAME, basisLines, casesInScope, groupByCase, isFiltered } from './query.js';
 import { contentParts, marks, NOTICE, otherTimes, revisionText } from './report.js';
 import { head } from './text.js';
 import { formatClock, formatDate, formatTime } from './time.js';
@@ -83,11 +83,11 @@ export function buildDocx(project, view, sel, { title, at, kind }) {
   for (const t of [...basisLines(project, view, sel, at), NOTICE]) body += text(t, { size: 9 });
   if (project.info.note) body += text(project.info.note);
 
-  const cases = casesInScope(project, sel);
+  const cases = casesInScope(project, view, sel);
   body += h('事案の状況') + (cases.length ? table(share(16, 58, 24, 22, 0), ['事案ID', '事案名', '事案の状況', '記録数', 'メモ'], [
     ...cases.map((c) => ({ cells: [text(c.id), text(c.name), text(c.status || '（未入力）'), text(`${sel.rows.filter((e) => e.rec.caseId === c.id).length}件`), text(c.note)] })),
     ...(sel.rows.some((e) => !e.rec.caseId) ? [{ cells: [text('－'), text('（未分類の記録）'), '', text(`${sel.rows.filter((e) => !e.rec.caseId).length}件`), ''] }] : []),
-  ]) : text('表示範囲に、事案に関連付けた記録はありません。')) + text(`事案の状況は利用者が指定したものです（記録から自動で判定していません）。${sel.excluded ? '絞り込んでいるため、表示範囲に記録がある事案だけを載せています。' : ''}`, { size: 8.5, color: COLOR.sub });
+  ]) : text('表示範囲に、事案に関連付けた記録はありません。')) + text(`事案の状況は利用者が指定したものです（記録から自動で判定していません）。${isFiltered(view) ? '絞り込んでいるため、表示範囲に記録がある事案だけを載せています。' : ''}`, { size: 8.5, color: COLOR.sub });
 
   if (kind === 'handover') {
     const live = sel.rows.filter((e) => !e.cancelled);
