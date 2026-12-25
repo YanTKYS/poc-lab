@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 入力内容を外部へ送れないよう、通信・フォーム送信・外部の読み込みを禁止する -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>家族・支援関係図 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <header>
+    <div class="brand"><a href="../">PoC Lab</a><h1>家族・支援関係図</h1></div>
+    <div class="bar" role="group" aria-label="ファイルと編集">
+      <button type="button" id="new">新規</button>
+      <button type="button" id="open">開く</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <button type="button" id="save">保存</button>
+      <span class="gap"></span>
+      <button type="button" id="undo" title="Ctrl+Z">元に戻す</button>
+      <button type="button" id="redo" title="Ctrl+Y">やり直す</button>
+      <span class="gap"></span>
+      <label for="sample" class="sr">架空のサンプル</label>
+      <select id="sample"><option value="">架空のサンプルを開く…</option></select>
+      <button type="button" id="output" class="primary">印刷・出力</button>
+    </div>
+  </header>
+  <p class="privacy"><strong>検証用の試作です。</strong>入力内容は、この画面の外へ送信も自動保存もされません。画面を閉じると消えます。保存したファイルや出力した図には個人情報が含まれることがあるため、取扱いに注意してください。</p>
+  <noscript>JavaScript を有効にしてください。</noscript>
+  <main>
+    <section id="panel" aria-label="入力"></section>
+    <section class="stage" aria-label="図">
+      <div class="bar">
+        <div class="tabs" role="group" aria-label="図の種類" id="views"></div>
+        <span class="gap"></span>
+        <button type="button" id="arrange" title="手で動かした位置を破棄して、並べ直します">自動で整える</button>
+        <span class="gap"></span>
+        <button type="button" id="zoom-out" aria-label="縮小">−</button>
+        <output id="zoom">100%</output>
+        <button type="button" id="zoom-in" aria-label="拡大">＋</button>
+        <button type="button" id="fit">全体を表示</button>
+      </div>
+      <div id="canvas"><svg id="svg" tabindex="0" role="application" aria-label="図。人物や機関をドラッグして動かせます"></svg><div id="empty" hidden></div>
+        <details id="legend" open><summary>凡例</summary><div></div></details></div>
+      <p id="status" role="status"></p>
+    </section>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <h2 id="dialog-title">印刷・出力</h2>
+      <button type="button" id="close">閉じる</button>
+    </div>
+    <div class="bar">
+      <label for="paper">用紙</label><select id="paper"></select>
+      <button type="button" id="print" class="primary">印刷・PDF保存</button>
+      <button type="button" id="png">PNG</button>
+      <button type="button" id="svg-out">SVG</button>
+      <button type="button" id="pptx">PowerPoint</button>
+    </div>
+    <p id="advice"></p>
+    <div id="preview"></div>
+  </dialog>
+  <div id="print-root" aria-hidden="true"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
