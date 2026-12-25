@@ -165,6 +165,9 @@ export function dimText(doc, o) {
   // 縮尺は利用者が設定したときだけ使う
   return doc.scale ? `約${(dist(...o.points) / doc.scale).toFixed(1)}m` : '';
 }
+// 縮尺がなく、文字も入っていないため、距離が表示されない寸法
+export const blankDims = (doc) => doc.objects.filter((o) => o.type === 'dim' && !dimText(doc, o));
+
 function renderDim(doc, o) {
   const [a, b] = o.points;
   const dir = Math.atan2(b[1] - a[1], b[0] - a[0]);

@@ -49,6 +49,14 @@ export function cloneDoc(doc) {
   return { ...JSON.parse(JSON.stringify(rest)), background: background && { ...background } };
 }
 
+// 縮尺は背景の画像と大きさに対して決まる。どちらかが変わったら（追加・削除を含む）、古い縮尺は使えない。
+// 位置・向き・濃さの変更は、図の上の長さと実際の長さの比を変えない。
+export function sameScaleBase(a, b) {
+  if (!a || !b) return a === b;
+  const near = (x, y) => Math.abs(x - y) <= Math.abs(y) * 1e-6;
+  return a.src === b.src && near(a.w, b.w) && near(a.h, b.h);
+}
+
 export const nextId = (doc) => doc.objects.reduce((m, o) => Math.max(m, o.id), 0) + 1;
 
 export function makePart(kind, x, y, extra = {}) {
@@ -145,7 +153,9 @@ export function parseFile(text) {
   objects.forEach((o, i) => { o.id = i + 1; });
   const doc = {
     orientation: pick(d.orientation, PAGES, base.orientation), margin: num(d.margin, 5, 30, base.margin),
-    title: line(d.title, 60), footnote: line(d.footnote, 100), border: d.border !== false, scale: num(d.scale, 0.1, 5000, null),
+    title: line(d.title, 60), footnote: line(d.footnote, 100), border: d.border !== false,
+    // 背景を読めずに除いたときは、それに合わせた縮尺も使わない
+    scale: d.background && !background ? null : num(d.scale, 0.1, 5000, null),
     names: (Array.isArray(d.names) ? d.names : []).slice(0, 100).filter((n) => n && typeof n === 'object').map((n) => ({ label: line(n.label, 40), text: line(n.text, 40) })),
     background, objects,
   };

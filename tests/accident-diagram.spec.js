@@ -186,6 +186,108 @@ test('距離は、縮尺を設定するまで計算しない', async ({ page }) 
   await expect(page.locator('#canvas text', { hasText: '9.8m（実測）' }).first()).toBeAttached();
 });
 
+test('背景の大きさや画像を変えると、縮尺を解除して知らせ、設定し直すまで距離を計算しない', async ({ page }) => {
+  const auto = page.locator('#canvas text', { hasText: /^約.*m$/ });
+  const warning = page.locator('#panel .warn');
+  const dropped = '背景が変わったので、縮尺を解除しました';
+  const doc = page.locator('#canvas > svg');
+  const ended = async (label) => {
+    await expect(auto, label).toHaveCount(0);
+    await expect(warning, label).toContainText('距離が表示されない寸法が 2 本あります');
+    expect((await work(page)).scale, label).toBeNull();
+    // 入力した実測値は残る
+    await expect(page.locator('#canvas text', { hasText: '9.8m（実測）' }).first(), label).toBeAttached();
+  };
+  const undo = async (label) => {
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    await expect(auto.last(), label).toHaveText('約10.0m');
+    await expect(warning, label).toHaveCount(0);
+  };
+  const dim = async (y, len) => {
+    await page.locator('#palette').getByRole('button', { name: '寸法・距離' }).click();
+    await drag(page, await at(page, 700, y), await at(page, 700 + len, y));
+  };
+  const calibrate = async (m) => {
+    await page.getByLabel('実際の長さm').fill(m);
+    await page.getByRole('button', { name: 'この線を縮尺の基準にする' }).click();
+  };
+
+  await page.locator('#file-bg').setInputFiles(`${PLAN}.png`);
+  await expect(status(page)).toContainText('背景を取り込みました');
+  await dim(600, 600);
+  await calibrate('6');
+  await dim(800, 1000);
+  await dim(1000, 900);
+  await page.getByLabel('表示する文字').fill('9.8m（実測）');
+  await doc.press('Escape');
+  await expect(auto.last()).toHaveText('約10.0m');
+  const set = await work(page);
+
+  // 画面のズームと、背景の位置・向き・濃さの変更では解除しない
+  await page.getByRole('button', { name: '拡大' }).click();
+  await page.getByRole('button', { name: '全体を表示' }).click();
+  await page.getByLabel('濃さ').fill('50');
+  await page.getByLabel('位置を固定する').uncheck();
+  await page.getByLabel('向き（度）').fill('5');
+  await page.getByLabel('向き（度）').fill('0');
+  await drag(page, await at(page, 2000, 1700), await at(page, 2050, 1750));
+  await expect(auto.last()).toHaveText('約10.0m');
+  expect((await work(page)).scale).toBe(set.scale);
+
+  // 角の丸で拡大
+  await drag(page, await center(handle(page, 'size:-1:-1')), await at(page, 500, 500));
+  await expect(status(page)).toContainText(dropped);
+  await ended('ハンドル');
+  await undo('ハンドル');
+  await expect(status(page)).toHaveText('縮尺の設定が戻りました。');
+  await page.getByRole('button', { name: 'やり直す' }).click();
+  await ended('やり直し');
+  await undo('やり直し');
+
+  // 横幅の入力。入力欄からフォーカスを奪わない
+  await page.getByLabel('横幅mm').fill('200');
+  await expect(status(page)).toContainText(dropped);
+  await expect(page.getByLabel('横幅mm')).toBeFocused();
+  await ended('横幅');
+
+  // 解除した状態のまま、枠に合わせる → 設定し直す → もう一度大きさを変えて、枠に合わせる
+  const row = page.locator('#canvas [data-id="1"] path').last();
+  await page.mouse.click(...(await center(row)));
+  await calibrate('12');
+  await expect(auto.last()).toHaveText('約20.0m');
+  await doc.press('Escape');
+  await page.getByRole('button', { name: '枠に合わせる' }).click();
+  await expect(status(page)).toContainText(dropped);
+  await ended('枠に合わせる');
+  await page.getByRole('button', { name: '画像・PDFに出力' }).click();
+  await expect(page.locator('#checks')).toContainText('距離が表示されない寸法が 2 本あります');
+  await page.locator('#export .close').click();
+
+  // 保存・再読込の後も、解除と設定のどちらも保たれる
+  const lost = await work(page);
+  for (const [d, check] of [[lost, () => ended('再読込')], [set, () => expect(auto.last()).toHaveText('約10.0m')]]) {
+    await openWork(page, { format: 'poc-lab/accident-diagram', version: 1, doc: d });
+    await expect(status(page)).toHaveText('作業ファイルを開きました。');
+    await check();
+  }
+
+  // 差し替えと削除
+  await page.locator('#file-bg').setInputFiles(`${PLAN}.pdf`);
+  await expect(status(page)).toContainText('縮尺は解除したので、設定し直してください');
+  await ended('差し替え');
+  await undo('差し替え');
+  await page.getByRole('button', { name: '背景を消す' }).click();
+  await expect(status(page)).toContainText(dropped);
+  await ended('削除');
+  await undo('削除');
+
+  // 読めない背景を除いて開いたときも、古い縮尺を使わない（未保存の変更は破棄する）
+  page.on('dialog', (d) => d.accept());
+  await openWork(page, { format: 'poc-lab/accident-diagram', version: 1, doc: { ...set, background: { src: 'https://example.com/a.png' } } });
+  await expect(status(page)).toContainText('除きました');
+  await ended('読めない背景');
+});
+
 test('PNG・JPEG・PDFを背景にでき、付帯情報を残さず、位置を調整できる', async ({ page }) => {
   await page.locator('#file-bg').setInputFiles(`${PLAN}.png`);
   await expect(status(page)).toContainText('背景を取り込みました');

@@ -7,7 +7,7 @@ import {
   frameRect, isIdentified, makeLegend, makePart, makeText, nameOf, nextLabel, pageSize, parseFile, serialize, usedLabels,
 } from './model.js';
 import { PARTS } from './parts.js';
-import { outside, renderObjects, renderPage } from './render.js';
+import { blankDims, outside, renderObjects, renderPage } from './render.js';
 import { arrowLine, dist, el, label as svgLabel } from './svg.js';
 import { SAMPLES, TEMPLATES } from './templates.js';
 
@@ -232,6 +232,18 @@ function namesSync() {
 }
 const namesPanel = () => usedLabels(ed.doc).map((l) => text(l, nameOf(ed.doc, l), (v) => setName(l, v), { maxLength: 40, placeholder: '例：公用車' }));
 
+// 縮尺の状態。背景の大きさを入力している途中でも更新するので、設定欄のこの部分だけを作り直す
+const SCALE_MESSAGE = {
+  dropped: '背景が変わったので、縮尺を解除しました。距離を計算するには、寸法の線で縮尺を設定し直してください。',
+  restored: '縮尺の設定が戻りました。',
+  none: '縮尺が未設定に戻りました。距離は計算しません。',
+};
+function scaleState() {
+  if (ed.doc.scale) return [bar('縮尺：設定あり', button('縮尺を取り消す', () => ed.change((x) => { x.scale = null; })))];
+  const n = blankDims(ed.doc).length;
+  return n ? [h('p', { className: 'warn', textContent: `距離が表示されない寸法が ${n} 本あります。文字を入れるか、縮尺を設定してください。` })] : [];
+}
+
 function documentPanel() {
   const d = ed.doc;
   const set = (key) => (v) => ed.change((x) => { x[key] = v; }, `doc:${key}`);
@@ -261,7 +273,7 @@ function documentPanel() {
     }),
     number('余白mm', d.margin, 5, 30, set('margin')),
     check('枠線を付ける', d.border, set('border')),
-    d.scale ? bar('縮尺：設定あり', button('縮尺を取り消す', () => { ed.change((x) => { x.scale = null; }); panel(); })) : null,
+    h('div', { id: 'scale' }, ...scaleState()),
     h('h3', { textContent: '背景（地図・図面・写真）' }),
     ...(b ? [
       field('濃さ', (() => {
@@ -321,9 +333,10 @@ const importBackground = guard(async (file) => {
     ed.load(TEMPLATES.blank.build(orientation()));
     $('start').close();
   }
+  const { scale } = ed.doc;
   ed.change((d) => setBackground(d, img));
   ed.select([]);
-  status('背景を取り込みました。動かすときは、右の「位置を固定する」を外してください。');
+  status(`背景を取り込みました。${scale && !ed.doc.scale ? '縮尺は解除したので、設定し直してください。' : '動かすときは、右の「位置を固定する」を外してください。'}`);
 });
 async function refreshMono() {
   ed.mono = $('mono').checked;
@@ -420,9 +433,11 @@ const refreshExport = guard(async () => {
   for (const id of ['png', 'copy']) $(id).disabled = false;
   const mm = smallestTextMm(svg, ed.doc, opt);
   const out = outside(ed.doc);
+  const blank = blankDims(ed.doc).length;
   const warn = [];
   if (mm !== null && mm < 2) warn.push(`文字が小さすぎる可能性があります。幅を広げるか、文字を大きくしてください。`);
   if (out.length) warn.push(`枠からはみ出して、欠ける部品が ${out.length} 個あります。`);
+  if (blank) warn.push(`距離が表示されない寸法が ${blank} 本あります。文字を入れるか、縮尺を設定してください。`);
   $('checks').classList.toggle('warn', warn.length > 0);
   $('checks').textContent = [mm === null ? null : `いちばん小さい文字：約${mm.toFixed(1)}mm（約${(mm / 0.3528).toFixed(0)}pt）`, ...warn].filter(Boolean).join('\n');
 });
@@ -493,7 +508,8 @@ on('copy', guard(async () => {
   setTimeout(() => { $('copy').textContent = '画像をコピー'; }, 2000);
 }));
 
-ed.addEventListener('change', () => { buttons(); watchBackground(); });
+ed.addEventListener('change', () => { buttons(); watchBackground(); $('scale')?.replaceChildren(...scaleState()); });
+ed.addEventListener('scale', (e) => status(SCALE_MESSAGE[e.detail]));
 ed.addEventListener('select', () => { panel(); buttons(); });
 ed.addEventListener('zoom', () => { $('zoom').textContent = `${Math.round(ed.zoom * 100)}%`; });
 ed.addEventListener('lock', () => { $('lock-roads').checked = ed.lockRoads; });

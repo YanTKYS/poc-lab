@@ -1,5 +1,5 @@
 // 図の編集面：選択・移動・回転・拡大縮小・線の点の調整・取り消し・ズーム
-import { cloneDoc, frameRect, isGround, isPath, makeArrow, makeDim, makeLine, makeRoad, nextId, pageSize } from './model.js';
+import { cloneDoc, frameRect, isGround, isPath, makeArrow, makeDim, makeLine, makeRoad, nextId, pageSize, sameScaleBase } from './model.js';
 import { PARTS } from './parts.js';
 import { bounds, dimText, renderBackground, renderObjects, renderPage } from './render.js';
 import { dist, el } from './svg.js';
@@ -77,10 +77,14 @@ export class Editor extends EventTarget {
   change(fn, key = null) {
     if (!key || key !== this.lastKey) this.push(cloneDoc(this.doc));
     this.lastKey = key;
+    const { scale, background } = this.doc;
+    const before = background && { ...background };
     fn(this.doc);
+    if (!sameScaleBase(before, this.doc.background)) this.doc.scale = null;
     this.dirty = true;
     this.draw();
     this.emit('change');
+    if (scale && !this.doc.scale && !sameScaleBase(before, this.doc.background)) this.emit('scale', 'dropped');
   }
   push(snapshot) {
     this.undoStack.push(snapshot);
@@ -91,6 +95,7 @@ export class Editor extends EventTarget {
   redo() { this.step(this.redoStack, this.undoStack); }
   step(from, to) {
     if (!from.length || this.drag) return;
+    const { scale } = this.doc;
     to.push(this.doc);
     this.doc = from.pop();
     this.lastKey = null;
@@ -99,6 +104,7 @@ export class Editor extends EventTarget {
     this.draw();
     this.emit('change');
     this.emit('select');
+    if (scale !== this.doc.scale) this.emit('scale', this.doc.scale ? 'restored' : 'none');
   }
 
   // ---- 選択 ----
@@ -310,7 +316,12 @@ export class Editor extends EventTarget {
     const before = cloneDoc(this.doc);
     let moved = false;
     this.drag = {
-      move: (e) => { moved = true; move(this.point(e), e); this.draw(); },
+      move: (e) => {
+        moved = true;
+        move(this.point(e), e);
+        this.doc.scale = sameScaleBase(before.background, this.doc.background) ? before.scale : null;
+        this.draw();
+      },
       end: () => {
         if (moved) {
           this.push(before);
@@ -318,6 +329,7 @@ export class Editor extends EventTarget {
           this.dirty = true;
           this.emit('change');
           this.emit('select');
+          if (before.scale && !this.doc.scale) this.emit('scale', 'dropped');
         }
         end?.(moved);
       },
