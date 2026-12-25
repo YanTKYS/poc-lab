@@ -84,7 +84,7 @@ Word・Excelに出力した後は、図面の番号と台帳の番号は連動�
 
 ## 検証結果
 
-環境：Linux上のChromium 159、LibreOffice、Open XML SDK 3.3.0。データはすべて架空。
+環境：Linux上のChromium 141・159（出力の表示確認と実測は159）、LibreOffice、Open XML SDK 3.3.0。データはすべて架空。
 
 | 確認したこと | 結果 |
 | --- | --- |

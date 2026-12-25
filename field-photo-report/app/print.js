@@ -23,7 +23,9 @@ export async function buildPrint(root, project, layouts, images) {
       svg.setAttribute('font-family', FONT);
       size(svg, layout.w, layout.h);
       svg.innerHTML = svgBody(layout, (id) => images.get(id).url);
-      s.append(svg);
+      const figure = el('div', 'figure');
+      figure.append(svg);
+      s.append(figure);
       root.append(s);
     }
   }

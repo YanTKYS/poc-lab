@@ -178,6 +178,14 @@ test('削除・並べ替え・図面の操作は元に戻せる。手動の番�
   await dragOn(page, [60, 60], [60, 90]);
   await expect(page.locator('#props')).toContainText('写真1の撮影位置');
   await expect(page.getByLabel('向き(°)')).toHaveValue('180');
+  // 選ぶものを変えても、図面の位置と大きさは変わらない（変わると、ドラッグの途中でずれる）
+  const area = () => page.locator('#canvas').boundingBox();
+  const shown = await area();
+  await page.keyboard.press('Escape');
+  expect(await area()).toEqual(shown);
+  await page.click('#place-all');
+  expect(await area()).toEqual(shown);
+  await page.keyboard.press('Escape');
   // 位置を動かす → 戻す
   const pin = async () => project(unzipSync((await save(page, '#save')).bytes)).pins.map((q) => [Math.round(q.x), Math.round(q.y)]);
   await dragOn(page, [60, 60], [100, 70]);

@@ -29,7 +29,9 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 .bar .sep { width: 1px; height: 20px; background: var(--line); }
 .bar .spring { flex: 1; }
 #tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-#props { min-height: 40px; background: #fafbfd; font-size: 13px; }
+/* 高さを固定する。選んだものに応じて欄の高さが変わると、ドラッグの途中で図面がずれるため */
+#props, #placing { flex: none; height: 78px; overflow-y: auto; }
+#props { align-content: center; background: #fafbfd; font-size: 13px; }
 #props input[type="number"] { width: 68px; }
 #props textarea { height: 28px; min-width: 220px; resize: both; vertical-align: middle; }
 #props .hint { color: var(--muted); }
@@ -44,7 +46,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 #canvas .sel { fill: none; stroke: #f59e0b; }
 #canvas .handle { fill: #fff; stroke: #d97706; cursor: move; }
 #placing { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 2px solid var(--accent); background: #fff; }
-#placing img { width: 88px; height: 66px; object-fit: contain; background: #eef1f5; }
+#placing img { width: 80px; height: 60px; object-fit: contain; background: #eef1f5; }
 #placing p { flex: 1; margin: 0; }
 #photo-count { margin-left: auto; }
 #photo-count b { color: var(--warn); }
@@ -102,7 +104,9 @@ dialog .end { text-align: right; }
   #print .ledger { page: ledger; }
   #print h2 { margin: 0; height: 8mm; font-size: 14pt; line-height: 8mm; }
   #print p { margin: 0; min-height: 5mm; }
-  #print svg { display: block; }
+  /* ブロック表示の SVG は、Chromium 141 では次のページへ送られ、余分なページができる */
+  #print .figure { line-height: 0; }
+  #print svg { display: inline; vertical-align: top; }
   #print table { margin: 0 auto 2.5mm; border-collapse: collapse; table-layout: fixed; break-inside: avoid; }
   #print td { border: .3mm solid #808080; padding: .5mm 1.2mm; vertical-align: middle; white-space: pre-wrap; overflow-wrap: anywhere; }
   #print td.photo { padding: 0; text-align: center; }
