@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>執務室レイアウト作成 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <header>
+    <a href="../">PoC Lab</a>
+    <h1>執務室レイアウト作成 PoC</h1>
+    <p id="file-name"></p>
+    <button type="button" id="to-start" hidden>最初の画面へ戻る</button>
+  </header>
+  <noscript>JavaScript を有効にしてください。</noscript>
+  <p id="message" role="alert" hidden></p>
+
+  <main id="start" class="page">
+    <p class="note"><strong>検証用の試作です。</strong>読み込んだ内容は、このブラウザの中だけで扱います。送信も自動保存もしません。出力したブックの Excel での表示は未確認です。元のファイルは必ず残してください。</p>
+    <div class="cards">
+      <section>
+        <h2>Excelの配置図を直す</h2>
+        <p>.xlsx のシートを読み込み、机や機器を動かせる部品にします。</p>
+        <label class="file">Excelファイルを開く<input type="file" id="open-xlsx" accept=".xlsx"></label>
+      </section>
+      <section>
+        <h2>続きから始める</h2>
+        <p>このツールで保存した編集データ（.json）を開きます。</p>
+        <label class="file">編集データを開く<input type="file" id="open-json" accept=".json"></label>
+      </section>
+      <section>
+        <h2>白紙から作る</h2>
+        <p>方眼の上に部品を置いて、新しい配置図を作ります。</p>
+        <button type="button" id="new-doc">新しく作る</button>
+      </section>
+      <section>
+        <h2>見本で試す</h2>
+        <p>架空の配置図です。描き方の違う3種類があります。</p>
+        <div class="row">
+          <button type="button" data-sample="cells">セルと罫線</button>
+          <button type="button" data-sample="shapes">図形</button>
+          <button type="button" data-sample="mixed">混在</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <main id="import" class="page" hidden>
+    <div class="row">
+      <label>シート <select id="sheet"></select></label>
+      <label><input type="checkbox" id="show-hidden"> 非表示のシートも選べるようにする</label>
+    </div>
+    <div class="import-layout">
+      <section>
+        <h2>読み取り結果</h2>
+        <p>Excelの画面と見比べて、配置が合っているか確かめてください。</p>
+        <p id="candidate-help">青い枠は、セルから部品にする範囲です。部品にしない範囲は、押して外してください。</p>
+        <div class="row" id="candidate-buttons">
+          <span id="candidate-count" role="status"></span>
+          <button type="button" id="all-on">すべて選ぶ</button>
+          <button type="button" id="all-off">すべて外す</button>
+        </div>
+        <div id="preview" class="canvas-box"></div>
+      </section>
+      <section>
+        <h2>読み取れなかったもの・注意</h2>
+        <ul id="notes"></ul>
+        <button type="button" class="primary" id="start-edit">この内容で編集を始める</button>
+      </section>
+    </div>
+  </main>
+
+  <main id="editor" hidden>
+    <div class="toolbar" role="toolbar" aria-label="編集">
+      <button type="button" id="undo">元に戻す</button>
+      <button type="button" id="redo">やり直す</button>
+      <span class="sep"></span>
+      <button type="button" id="duplicate">複製</button>
+      <button type="button" id="remove">削除</button>
+      <button type="button" id="group">まとめる</button>
+      <button type="button" id="ungroup">まとめを解除</button>
+      <button type="button" id="fix">固定</button>
+      <button type="button" id="unfix">固定を解除</button>
+      <button type="button" id="front">最前面へ</button>
+      <button type="button" id="back">最背面へ</button>
+      <span class="sep"></span>
+      <button type="button" id="range-mode" aria-pressed="false">セル範囲を部品にする</button>
+      <label>そろえ方 <select id="snap"><option value="cell">セルの境目</option><option value="10">10px間隔</option><option value="5">5px間隔</option><option value="0">なし</option></select></label>
+      <label>表示 <select id="zoom"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+      <label id="ghost-label"><input type="checkbox" id="ghost"> 元の配置を重ねる</label>
+    </div>
+    <div class="workspace">
+      <aside>
+        <h2>部品を追加</h2>
+        <div id="palette"></div>
+      </aside>
+      <div id="canvas-box" class="canvas-box" tabindex="0" role="application" aria-label="配置図。部品を選び、矢印キーで動かせます"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="layer-back"></g><g id="layer-objects"></g><g id="layer-ghost"></g><g id="layer-ui"></g></svg></div>
+      <aside>
+        <h2>選んだ部品</h2>
+        <p id="selection-note" role="status"></p>
+        <div id="props">
+          <label>名称（改行できます）<textarea id="p-text" rows="3"></textarea></label>
+          <div class="pair">
+            <label>幅（mm）<input type="number" id="p-w" min="0" step="0.1"></label>
+            <label>高さ（mm）<input type="number" id="p-h" min="0" step="0.1"></label>
+          </div>
+          <div class="pair">
+            <label>回転（度）<input type="number" id="p-rot" min="0" max="359" step="1"></label>
+            <button type="button" id="turn">90度回す</button>
+          </div>
+          <label>文字の大きさ（pt）<input type="number" id="p-size" min="4" max="72" step="0.5"></label>
+          <div class="pair">
+            <label>色 <input type="color" id="p-fill"></label>
+            <label class="check"><input type="checkbox" id="p-nofill"> 塗りなし</label>
+          </div>
+          <p class="hint">寸法は、シート上での大きさです。</p>
+        </div>
+        <h2>保存・出力</h2>
+        <button type="button" class="primary" id="save-json">編集データを保存</button>
+        <label class="check" id="include-label"><input type="checkbox" id="include-source" checked> 元のブックも一緒に保存する</label>
+        <p class="hint" id="include-hint">外すと、開き直したあとで元のExcelに反映できません。入れると、ほかのシートや非表示シートの内容もすべて含まれます。</p>
+        <button type="button" id="export-patch">Excel（元のブックに反映）</button>
+        <button type="button" id="export-new">Excel（新しいブック）</button>
+        <div class="row"><button type="button" id="export-png">PNG</button><button type="button" id="export-svg">SVG</button></div>
+        <div id="result" role="status"></div>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
