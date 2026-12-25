@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>相続関係説明図 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <div id="app">
+    <header>
+      <p class="home"><a href="../">PoC Lab</a></p>
+      <h1>相続関係説明図 PoC</h1>
+      <div class="bar" role="toolbar" aria-label="操作">
+        <button type="button" id="new">新規</button>
+        <button type="button" id="open">開く</button>
+        <button type="button" id="save" class="main">保存</button>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+        <span class="sep"></span>
+        <button type="button" id="undo">元に戻す</button>
+        <button type="button" id="redo">やり直す</button>
+        <span class="sep"></span>
+        <button type="button" id="print">印刷・PDF</button>
+        <button type="button" id="png">PNG</button>
+        <button type="button" id="svg">SVG</button>
+        <button type="button" id="pptx">PowerPoint</button>
+        <span class="sep"></span>
+        <label>見本 <select id="sample"><option value="">選ぶ</option></select></label>
+      </div>
+    </header>
+    <p class="note"><strong>検証用の試作です。</strong>相続人・順位・相続分・相続放棄の効力は判定しません。戸籍の確認や法的な判断の代わりにはならず、法務局に提出する法定相続情報一覧図でもありません。入力内容は送信も自動保存もされません。<strong>保存したファイルや画像には個人情報が残ります。</strong></p>
+    <noscript>JavaScript を有効にしてください。</noscript>
+    <p id="message" role="status" aria-live="polite"></p>
+
+    <div class="layout">
+      <aside id="left" aria-label="人物と設定">
+        <section>
+          <div class="head"><h2>人物</h2><button type="button" id="add-person">人物を追加</button></div>
+          <ul id="people"></ul>
+        </section>
+        <section>
+          <h2>入力の確認</h2>
+          <p class="hint">入力の抜けや食い違いだけを調べます。戸籍の確認の代わりにはなりません。</p>
+          <ul id="checks"></ul>
+        </section>
+        <section id="settings"></section>
+      </aside>
+
+      <main>
+        <div class="tabs" role="group" aria-label="表示の切り替え">
+          <button type="button" id="view-edit" aria-pressed="true">編集</button>
+          <button type="button" id="view-print" aria-pressed="false">印刷イメージ</button>
+          <span id="edit-tools">
+            <button type="button" id="zoom-out" aria-label="縮小">－</button>
+            <output id="zoom">100%</output>
+            <button type="button" id="zoom-in" aria-label="拡大">＋</button>
+            <button type="button" id="zoom-fit">全体を表示</button>
+            <button type="button" id="relayout">自動配置をやり直す</button>
+            <span id="layout-state" class="hint"></span>
+          </span>
+          <span id="print-tools" hidden></span>
+        </div>
+        <div id="canvas" tabindex="-1"></div>
+        <div id="preview" hidden></div>
+      </main>
+
+      <aside id="right" aria-label="選んだ人物の内容"></aside>
+    </div>
+  </div>
+  <dialog id="dialog"></dialog>
+  <datalist id="roles">
+    <option>妻</option><option>夫</option><option>前妻</option><option>前夫</option><option>長男</option><option>長女</option><option>二男</option><option>二女</option><option>三男</option><option>三女</option><option>養子</option><option>孫</option><option>父</option><option>母</option><option>養父</option><option>養母</option><option>祖父</option><option>祖母</option><option>兄</option><option>姉</option><option>弟</option><option>妹</option><option>おい</option><option>めい</option>
+  </datalist>
+  <div id="print-pages"></div>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
