@@ -115,4 +115,16 @@ for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(p
 await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(crVendor, 'fflate.js'));
 await cp(path.join(modules, 'fflate/LICENSE'), path.join(crVendor, 'LICENSE-fflate.txt'));
 
+// qpdf-wasm: 画面・見本・自前でビルドした qpdf と、PDF.js を配置する。検証用の道具と test-data は公開しない。
+const qw = path.join(root, 'qpdf-wasm');
+const qwDist = path.join(dist, 'qpdf-wasm');
+await mkdir(path.join(qwDist, 'vendor', 'pdfjs'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'samples', 'vendor']) await cp(path.join(qw, f), path.join(qwDist, f), { recursive: true });
+await cp(path.join(pdfjs, 'LICENSE'), path.join(qwDist, 'vendor', 'licenses', 'pdfjs-LICENSE.txt'));
+for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build', `${f}.min.mjs`), path.join(qwDist, 'vendor', 'pdfjs', `${f}.min.js`));
+for (const d of ['cmaps', 'standard_fonts']) {
+  await mkdir(path.join(qwDist, 'vendor', 'pdfjs', d), { recursive: true });
+  for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(qwDist, 'vendor', 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
+}
+
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

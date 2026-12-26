@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>qpdf 更新検証 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <main>
+    <p><a href="../">PoC Lab</a></p>
+    <h1>qpdf 更新検証（コピー禁止・読み上げ許可のPDF）</h1>
+    <p class="note"><strong>検証用の試作です。架空のPDFだけを使ってください。</strong>元の文字を残したまま、コピー禁止・読み上げ許可の設定を付け、設定と内容を確かめてから保存します。PDFはこの端末の中だけで処理し、送信も保存もしません。</p>
+    <p class="note">この設定は、閲覧ソフトに「コピーさせない」よう求めるものです。<strong>従わないソフトでは文字を取り出せます。</strong>個人情報を消したり、隠したりする機能ではありません。</p>
+    <noscript>JavaScript を有効にしてください。</noscript>
+    <p>使っている qpdf：<strong id="version">確認中…</strong></p>
+
+    <form id="form" autocomplete="off">
+      <label>架空のPDF <input type="file" id="file" accept="application/pdf,.pdf"></label>
+      <label>または見本 <select id="sample"><option value="">選ぶ</option><option value="notice.pdf">公示を模した1ページ</option><option value="mixed.pdf">文字・画像・A3・回転の4ページ</option></select></label>
+      <label>権限制御用パスワード（検証用） <input type="password" id="password" autocomplete="new-password" spellcheck="false" maxlength="32"></label>
+      <p class="hint">半角4〜32文字。本物のパスワードは使わないでください。作成後は残りません。</p>
+      <button id="make">作成して確認する</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <section id="result" hidden>
+      <h2>確認結果</h2>
+      <table><tbody id="rows"></tbody></table>
+      <ul id="notes"></ul>
+      <p><a id="save" class="button" hidden>PDFを保存</a></p>
+      <p class="hint" id="size"></p>
+      <p class="hint" id="times"></p>
+      <details><summary>qpdf が読み出した値</summary><pre id="detail"></pre></details>
+    </section>
+    <p class="hint">同梱ソフトの<a href="vendor/licenses/qpdf-NOTICE.txt">通知</a>と<a href="vendor/licenses/qpdf-LICENSE.txt">ライセンス</a>（ほかは <code>vendor/licenses/</code>）</p>
+  </main>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
