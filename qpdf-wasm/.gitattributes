@@ -1,0 +1,3 @@
+# 同梱物のバイト列を変えない（ハッシュで照合するため）。空白の検査もしない
+vendor/** -text -whitespace
+*.pdf binary
