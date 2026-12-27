@@ -213,8 +213,14 @@ for (const [engine, label] of ENGINES) {
     await put(page, 'A', 'a.csv', csv(d.headA, d.a));
     await put(page, 'B', 'b.csv', csv(d.headB, d.b));
     await type(page, 'A', '更新日', 'number'); // 案から変えた扱いは、停止しても残る
-    await page.click('#run');
-    await page.click('#stop');
+    // 外から順に押すと、速い方式では押す前に計算が終わることがある。始めた直後に、画面の中で押す
+    expect(await page.evaluate(async () => {
+      document.querySelector('#run').click();
+      await new Promise((f) => { setTimeout(f, 0); });
+      const running = !document.querySelector('#stop').hidden;
+      document.querySelector('#stop').click();
+      return running;
+    })).toBe(true);
     await expect(status(page)).toContainText('停止しました。結果はありません');
     await expect(page.locator('#result')).toBeHidden();
     await run(page);
