@@ -20,6 +20,9 @@
 | qpdf 更新検証（公示送達用PDFのB方式） | [`qpdf-wasm/`](qpdf-wasm/README.md) | qpdf 12.4.4 を公式ソースからWASMにし、コピー禁止・読み上げ許可のPDFが、現行の11.0.0と同じ設定で作れるかを検証する | 条件付きで採用可（自動テスト合格）／Acrobat Reader・Windows・閉域IISの実機と読み上げは未確認 |
 | 日本語OCR 検証（スキャンPDF・画像） | [`offline-ocr/`](offline-ocr/README.md) | スキャンPDF・画像の日本語を、外部通信なしでブラウザの中だけで読み取れるかを、PP-OCRv6・Tesseract.js・NDLOCR-Lite で比較し、用途別に採否を提案する | 横書きの印刷文書・表は条件付きで採用候補（PP-OCRv6）、縦書きは Tesseract が条件付き候補（いずれも架空文書で測定・人の確認が前提）／実際のスキャン文書・手書き・Windows・閉域IISは未確認 |
 | 公開前ファイル点検 | [`publish-check/`](publish-check/README.md) | HP掲載や情報公開の前に、Excel・Word・PowerPoint・PDF・画像に残った、見た目では分かりにくい情報（非表示のシート、変更履歴、黒塗りの下の文字、位置情報など）の候補を示す。安全性は保証しない | 条件付きで採用候補（PDFの黒塗りは補助としてだけ。架空ファイルで測定）／Windows・閉域IIS・Office実機と現場での評価は未確認 |
+| PDF様式への差し込み（CSVから一括作成） | [`pdf-mailmerge/`](pdf-mailmerge/README.md) | 既存のPDF様式の決めた位置に、CSVの各行を差し込み、まとめたPDFか1件ずつのPDF（ZIP）をブラウザだけで作れるかを、pdfme で検証する | 条件付きで採用候補（500件の作成と照合まで自動テスト・測定で確認）／Acrobat Reader・印刷・Windows・閉域IISの実機と実際の様式は未確認 |
+| 大容量CSV・Excelの突合と集計（DuckDB-Wasm） | [`duckdb-csv/`](duckdb-csv/README.md) | 数万〜数十万行のCSV・Excelを、閉域のブラウザだけで突合・重複抽出・集計できるかを、DuckDB-Wasm と JavaScriptだけの方式で比べる | 両方式とも190万行まで正解と一致。30万行まではJavaScript方式が速く軽いため、DuckDB-Wasm は見送り、公開版はJavaScript方式だけ（100万行前後は条件付きで再検討）／Windows・Excel・閉域IISの実機は未確認 |
+| 閉域GIS 検証（地図表示・区域の判定） | [`offline-gis/`](offline-gis/README.md) | MapLibre GL JS と PMTiles で、地図サーバーもQGISもなしに地図を表示し、手元の区域（GeoJSON・Shapefile）と地点（CSV）を重ねて、どの区域に入るかを判定できるかを検証する | 条件付きで採用候補（架空データの正解と一致・自動テスト合格）／Windows・閉域IISの実機、実際の背景地図と区域データは未確認 |
 | 当番・シフトの割当案 | [`shift-assign/`](shift-assign/README.md) | 職員・必要人数・対応不可などの条件から、窓口当番や日直の割当案を HiGHS（WASM）でブラウザだけで計算し、手直し後も条件を検査する | 技術は成立（自動テスト合格）。間隔や経験者の条件が重なり余裕の少ない当番に限り、条件付きで採用候補／Windows・閉域IISの実機と職員の入力時間は未確認 |
 
 ## 方針
@@ -47,6 +50,9 @@ chronology/             クロノロジー・対応経過図PoC（検証用の�
 qpdf-wasm/              qpdf 更新検証PoC（自前ビルドの qpdf を同梱。検証用の道具は非公開）
 offline-ocr/            日本語OCR検証PoC（モデルはビルド時に取得。検証用の道具・試験データは非公開）
 publish-check/          公開前ファイル点検PoC（検証用の道具・試験データは非公開）
+pdf-mailmerge/          PDF様式への差し込みPoC（pdfme をビルド時にまとめる。検証用の道具・試験データは非公開）
+duckdb-csv/             大容量CSV・Excelの突合PoC（公開版はJavaScript方式だけ。DuckDB-Wasm は DUCKDB=1 のビルドで比較用に同梱）
+offline-gis/            閉域GIS検証PoC（架空の背景地図を同梱。検証用の道具・正解データは非公開）
 shift-assign/           当番・シフトの割当案PoC（検証用の道具は非公開）
 scripts/build.mjs       dist/ へ静的ファイルを出力（ライブラリを vendor/ にコピー）
 scripts/serve.mjs       dist/ を /poc-lab/ のサブパスで配信するローカル確認用サーバー
