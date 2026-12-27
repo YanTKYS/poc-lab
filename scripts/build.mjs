@@ -4,6 +4,8 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { DIR as MODELS, fetchModels } from '../offline-ocr/tools/models.mjs';
+import { buildMailmerge } from '../pdf-mailmerge/tools/build.mjs';
+import { placeDuckdb } from '../duckdb-csv/tools/duckdb.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const dist = path.join(root, 'dist');
@@ -168,6 +170,25 @@ await cp(path.join(modules, 'fflate/LICENSE'), path.join(pcVendor, 'LICENSE-ffla
 await cp(path.join(pdfjs, 'LICENSE'), path.join(pcVendor, 'LICENSE-pdfjs.txt'));
 for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build', `${f}.min.mjs`), path.join(pcVendor, 'pdfjs', `${f}.min.js`));
 for (const f of await readdir(path.join(pdfjs, 'cmaps'))) await cp(path.join(pdfjs, 'cmaps', f), path.join(pcVendor, 'pdfjs', 'cmaps', f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
+
+// pdf-mailmerge: 画面・処理・架空の見本と、pdfme（esbuild でまとめる）・書体・PDF.js・fflate を配置する。検証用の道具は公開しない。
+for (const n of ['@pdfme/common', '@pdfme/generator', '@pdfme/pdf-lib', '@pdfme/schemas', '@pdfme/ui', '@expo-google-fonts/biz-udgothic', '@expo-google-fonts/biz-udmincho', 'esbuild']) versions[n] = await installedVersion(n);
+await buildMailmerge({ root, dist, modules });
+
+// duckdb-csv: 画面・処理・架空の見本と fflate を配置する。検証用の道具は公開しない。
+// DuckDB-Wasm（約36MB）は採用見送りのため、比較用に DUCKDB=1 を付けたときだけ入れる。
+const dc = path.join(root, 'duckdb-csv');
+const dcVendor = path.join(dist, 'duckdb-csv', 'vendor');
+const duckdb = process.env.DUCKDB === '1';
+await mkdir(path.join(dcVendor, 'licenses'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(dc, f), path.join(dist, 'duckdb-csv', f), { recursive: true });
+await writeFile(path.join(dcVendor, 'engines.js'), `export const duckdb = ${duckdb};\n`);
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(dcVendor, 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(dcVendor, 'licenses', 'fflate.txt'));
+if (duckdb) {
+  versions.duckdb = await installedVersion('@duckdb/duckdb-wasm');
+  await placeDuckdb(dcVendor);
+}
 
 // offline-gis: 画面・処理・架空の背景地図と見本、MapLibre GL JS・PMTiles・proj4js・fflate を配置する。正解データと道具は公開しない。
 // IIS が既定で配信しない拡張子を避け、.mjs は .js に、背景地図（PMTiles）は .bin にしている。
