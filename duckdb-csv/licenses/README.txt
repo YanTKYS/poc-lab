@@ -9,7 +9,7 @@ DuckDB-Wasm 1.32.0（DuckDB 1.4.3 を含む）
 Apache Arrow JavaScript 17.0.0
   Apache License 2.0（apache-arrow.txt、apache-arrow-NOTICE.txt）。
 
-flatbuffers 24.3.25
+flatbuffers 24.12.23
   Apache License 2.0（flatbuffers.txt）。
 
 tslib
