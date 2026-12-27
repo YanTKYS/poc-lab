@@ -146,7 +146,7 @@ PPTXの出力は検討していません。
 
 | ライブラリ | 版 | ライセンス | 用途 |
 | --- | --- | --- | --- |
-| [fflate](https://github.com/101arrowz/fflate) | 0.8.3 | MIT（`vendor/LICENSE-fflate.txt` を同梱） | ZIPの展開・圧縮 |
+| [fflate](https://github.com/101arrowz/fflate) | 0.8.4 | MIT（`vendor/LICENSE-fflate.txt` を同梱） | ZIPの展開・圧縮 |
 
 ## 構成
 

@@ -57,7 +57,7 @@ export async function readWithExcelJS(bytes) {
 const expectedExcelJS = (w) => (w.type === 'blank' ? null : w.type === 'date' ? { date: w.value } : w.value);
 
 async function run() {
-  const results = { generatedBy: 'tools/measure.mjs', versions: { node: process.version, exceljs: '4.4.0', fflate: '0.8.3' }, fixtures: {} };
+  const results = { generatedBy: 'tools/measure.mjs', versions: { node: process.version, exceljs: '4.4.0', fflate: '0.8.4' }, fixtures: {} };
   for (const fx of FIXTURES) {
     const orig = rd(`fixtures/${fx.id}.xlsx`);
     const r = { label: fx.label };
