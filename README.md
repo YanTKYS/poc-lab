@@ -19,7 +19,7 @@
 | クロノロジー・対応経過図 | [`chronology/`](chronology/README.md) | Excel・CSVの災害対応記録を取り込み、時系列一覧・部署別の対応経過図・事案別に切り替えて整理し、Excel・Word・PowerPoint・印刷へ出力できるかを検証する | 条件付きで実用化可能（自動テスト合格）／Office・Windows・閉域IISの実機と実際の様式は未確認 |
 | qpdf 更新検証（公示送達用PDFのB方式） | [`qpdf-wasm/`](qpdf-wasm/README.md) | qpdf 12.4.4 を公式ソースからWASMにし、コピー禁止・読み上げ許可のPDFが、現行の11.0.0と同じ設定で作れるかを検証する | 条件付きで採用可（自動テスト合格）／Acrobat Reader・Windows・閉域IISの実機と読み上げは未確認 |
 | 日本語OCR 検証（スキャンPDF・画像） | [`offline-ocr/`](offline-ocr/README.md) | スキャンPDF・画像の日本語を、外部通信なしでブラウザの中だけで読み取れるかを、PP-OCRv6・Tesseract.js・NDLOCR-Lite で比較し、用途別に採否を提案する | 横書きの印刷文書・表は条件付きで採用候補（PP-OCRv6）、縦書きは Tesseract が条件付き候補（いずれも架空文書で測定・人の確認が前提）／実際のスキャン文書・手書き・Windows・閉域IISは未確認 |
-| 大容量CSV・Excelの突合と集計（DuckDB-Wasm） | [`duckdb-csv/`](duckdb-csv/README.md) | 数万〜数十万行のCSV・Excelを、閉域のブラウザだけで突合・重複抽出・集計できるかを、DuckDB-Wasm と JavaScriptだけの方式で比べる | 両方式とも190万行まで正解と一致。30万行まではJavaScript方式が速く軽いため、DuckDB-Wasm は見送り（100万行前後は条件付きで再検討）／Windows・Excel・閉域IISの実機は未確認 |
+| 大容量CSV・Excelの突合と集計（DuckDB-Wasm） | [`duckdb-csv/`](duckdb-csv/README.md) | 数万〜数十万行のCSV・Excelを、閉域のブラウザだけで突合・重複抽出・集計できるかを、DuckDB-Wasm と JavaScriptだけの方式で比べる | 両方式とも190万行まで正解と一致。30万行まではJavaScript方式が速く軽いため、DuckDB-Wasm は見送り、公開版はJavaScript方式だけ（100万行前後は条件付きで再検討）／Windows・Excel・閉域IISの実機は未確認 |
 
 ## 方針
 
@@ -45,7 +45,7 @@ field-photo-report/     現場見取図・写真台帳PoC（検証用の道具�
 chronology/             クロノロジー・対応経過図PoC（検証用の道具は非公開）
 qpdf-wasm/              qpdf 更新検証PoC（自前ビルドの qpdf を同梱。検証用の道具は非公開）
 offline-ocr/            日本語OCR検証PoC（モデルはビルド時に取得。検証用の道具・試験データは非公開）
-duckdb-csv/             大容量CSV・Excelの突合PoC（DuckDB-Wasm を同梱。検証用の道具は非公開）
+duckdb-csv/             大容量CSV・Excelの突合PoC（公開版はJavaScript方式だけ。DuckDB-Wasm は DUCKDB=1 のビルドで比較用に同梱）
 scripts/build.mjs       dist/ へ静的ファイルを出力（ライブラリを vendor/ にコピー）
 scripts/serve.mjs       dist/ を /poc-lab/ のサブパスで配信するローカル確認用サーバー
 tests/                  Playwright による自動テスト

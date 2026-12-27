@@ -1,4 +1,4 @@
-同梱している他者の著作物
+DuckDB-Wasm を入れたビルド（DUCKDB=1）に同梱する他者の著作物。既定の公開版には fflate だけが入る。
 
 DuckDB-Wasm 1.32.0（DuckDB 1.4.3 を含む）
   Copyright 2018-2025 Stichting DuckDB Foundation。MIT License（duckdb.txt）。
@@ -18,5 +18,5 @@ tslib
 js-sha256 0.11.1
   Copyright (c) 2014-2025 Chen, Yi-Cyuan。MIT License（表示は duckdb.js の中）。
 
-fflate 0.8.3
+fflate 0.8.4
   MIT License（fflate.txt）。

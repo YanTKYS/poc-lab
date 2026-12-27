@@ -17,7 +17,7 @@ function closeNetwork() {
 const actions = {
   async start({ kind }) {
     if (kind === 'duck') {
-      step('計算部品（約34MB）を準備しています');
+      step('計算部品（約36MB）を準備しています');
       const { DuckEngine } = await import('../src/duck.js');
       engine = await DuckEngine.create(new URL('../vendor/duckdb-eh.bin', import.meta.url).href);
     } else engine = new (await import('../src/plain.js')).PlainEngine();

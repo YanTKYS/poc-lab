@@ -2,14 +2,15 @@
 
 数万〜数十万行のCSV・Excelを、外部へ何も送らず、ブラウザの中だけで突き合わせ・集計できるかを確かめる試作です。DuckDB-Wasm と、JavaScriptだけの方式を、同じ画面・同じデータで比べました。Issue [#79](https://github.com/YanTKYS/poc-lab/issues/79)。
 
-- 公開先：<https://yantkys.github.io/poc-lab/duckdb-csv/>（main へのマージ後に公開）
-- 画面：[突合の結果](../evidence/duckdb-csv-issue79/match.jpg)
+- 公開先：<https://yantkys.github.io/poc-lab/duckdb-csv/>（main へのマージ後に公開）。**公開版はJavaScript方式だけ**で、DuckDB-Wasm は入れていない
+- 両方式を比べるときは、`DUCKDB=1 npm run build` でビルドする（下の「作り直す・測り直す」）
+- 画面：[突合の結果](../evidence/duckdb-csv-issue79/match.jpg)（比較用のビルド）
 
 > 検証用です。架空のデータだけを使ってください。測定は Linux の Chromium で行い、**Windows・Edge・Excel・閉域IISの実機は未確認**です。
 
 ## 結論：30万行までなら、DuckDB-Wasm は見送り
 
-**DuckDB-Wasm は閉域でも動き、結果も正確でした。ただし、JavaScriptだけの方式も同じ結果を、より速く、34MBの追加なしで出せました。**
+**DuckDB-Wasm は閉域でも動き、結果も正確でした。ただし、JavaScriptだけの方式も同じ結果を、より速く、約36MBの追加なしで出せました。**
 
 | 規模・用途 | 提案 | 理由 |
 | --- | --- | --- |
@@ -17,6 +18,8 @@
 | 100万行前後 | **DuckDBを条件付きで再検討** | 速さはJavaScriptが上だが、メモリーはDuckDBが約3分の2（1.3GBと2.0GB）。足りないときも、DuckDBは理由を示して止まる |
 | 3つ以上の表の結合、条件を変えながらの集計 | 必要が出てから再検討 | SQLの利点が出る使い方だが、今回は試していない |
 | 数千行までの突合 | **対象外** | 既存の簡易リスト突合やExcelで足りる。この規模のために新しい道具は要らない |
+
+見送りのため、約36MBの DuckDB-Wasm は公開版に入れず、ソースと検証の記録だけを残します。
 
 実際に扱うファイルの行数と端末のメモリーを確かめてから決めてください。benri の簡易リスト突合とは、直接比べていません。
 
@@ -76,8 +79,8 @@ Excel（.xlsx）は、どちらの方式もJavaScriptで中身を取り出すた
 
 | 行数 | DuckDB（合計・ピーク） | JavaScript（合計・ピーク） |
 | --- | --- | --- |
-| 10万 | 4.0秒・997MB | 2.6秒・769MB |
-| 30万 | 10.4秒・1,630MB | 7.5秒・1,869MB |
+| 10万 | 4.4秒・1,001MB | 2.7秒・767MB |
+| 30万 | 11.4秒・1,632MB | 8.4秒・1,870MB |
 
 | 項目 | DuckDB | JavaScript |
 | --- | --- | --- |
@@ -105,7 +108,9 @@ Excel（.xlsx）は、どちらの方式もJavaScriptで中身を取り出すた
 
 ## 閉域での動き
 
-- 使うのは、通常のHTTPで動く `eh` だけです。`coi`（複数スレッド）は特別なヘッダーとHTTPSが要るため、`mvp`（古いブラウザ向け）は不要なため入れていません。
+JavaScript方式とDuckDBのどちらも、次の条件で確かめました。
+
+- DuckDBで使うのは、通常のHTTPで動く `eh` だけです。`coi`（複数スレッド）は特別なヘッダーとHTTPSが要るため、`mvp`（古いブラウザ向け）は不要なため入れていません。
 - IPアドレスでのHTTP接続、別の仮想ディレクトリ、`.html .css .js .txt .csv .bin` だけを配信するサーバーで動きました。
 - **WASMは、種類（MIME）が `application/wasm` でないと、公式の処理がエラーも出さずに待ち続けます。** IISに登録がないと起こりうるため、`.bin` として置き、自分で取得してから渡す形にしました。届かないときは理由を示します。
 - 外部への通信は、次の3つで止めています。配信元以外への通信をすべて遮断した状態で、最後まで動くことも自動テストで確かめました。
@@ -119,14 +124,14 @@ Excel（.xlsx）は、どちらの方式もJavaScriptで中身を取り出すた
 
 | | 版 | ライセンス |
 | --- | --- | --- |
-| DuckDB-Wasm（`@duckdb/duckdb-wasm`） | 1.32.0（2025-12-16公開、中身はDuckDB 1.4.3） | MIT |
-| Apache Arrow JavaScript | 17.0.0 | Apache-2.0 |
-| fflate（Excelの展開） | 0.8.3 | MIT |
-| esbuild（ビルド時だけ） | 0.28.2 | MIT |
+| fflate（Excelの展開。**公開版に入る他者のソフトはこれだけ**） | 0.8.4 | MIT |
+| DuckDB-Wasm（`@duckdb/duckdb-wasm`。比較用のビルドだけ） | 1.32.0（2025-12-16公開、中身はDuckDB 1.4.3） | MIT |
+| Apache Arrow JavaScript（同上） | 17.0.0 | Apache-2.0 |
+| esbuild（比較用のビルドと自動テストだけ） | 0.28.2 | MIT |
 
 - 1.32.0 は、npmにある最後の正式版です（2026-12-27時点）。npmの `latest` は開発版（1.33.1-dev57.0）を指しているため、版を固定しています。GitHubの1.33.0は、公式の説明では1.32.0と実質同じで、npmにはありません。
 - DuckDB本体は2.0が出ており、公式文書ではWASMの部品の名前と構成が変わっています。採用するなら、対応する正式版がnpmに出てから測り直してください。
-- ライセンス全文は [`licenses/`](licenses/README.txt) から配布物に入ります。DuckDBに含まれる第三者ソフトウェアの一覧は、公式ソース配布物にあるものです。**WASM版だけに入る部品（Arrow C++など）の有無と表示は、確かめきれていません。**
+- DuckDBのライセンス全文は [`licenses/`](licenses/README.txt) にあり、比較用のビルドに入ります。含まれる第三者ソフトウェアの一覧は、公式ソース配布物にあるものです。**WASM版だけに入る部品（Arrow C++など）の有無と表示は、確かめきれていません。比較用のビルドを外部へ配布・公開する前に、確認が必要です。**
 - `npm audit` で、追加した依存に既知の脆弱性は出ていません。
 
 ## 未確認
@@ -139,20 +144,20 @@ Excel（.xlsx）は、どちらの方式もJavaScriptで中身を取り出すた
 
 ## 実機での確認手順
 
-1. `dist/duckdb-csv/` をIISに置き、職員の端末のEdgeで開いて「架空の見本を開く」→「計算する」を押す
-2. 下の手順で作った30万行の架空データを両方式で読み、画面の秒数と、タスクマネージャーのメモリーを記録する
+1. `dist/duckdb-csv/` をIISに置き（DuckDBも比べるなら比較用のビルド）、職員の端末のEdgeで開いて「架空の見本を開く」→「計算する」を押す
+2. 下の手順で作った30万行の架空データを読み、画面の秒数と、タスクマネージャーのメモリーを記録する
 3. 計算中に「停止する」を押し、もう一度計算できることを確かめる
 4. 保存したCSVを、Excelの「テキストまたはCSVから」で開き、先頭の0と長い番号が残ることを確かめる
 
 ## 作り直す・測り直す
 
 ```sh
-npm ci && npm run build
+npm ci && DUCKDB=1 npm run build                       # 比較用。DUCKDB=1 を付けなければ、公開版と同じJavaScript方式だけ
 npm run serve                                          # 別の端末で動かしておく
 node duckdb-csv/tools/data.mjs /tmp/data 300000        # 架空データを作る（1000の倍数）
 node duckdb-csv/tools/measure.mjs duck 300000 3        # 方式（duck / plain）・行数・回数。Linuxのみ
 node duckdb-csv/tools/measure.mjs plain 100000 1 xlsx  # Excelで測る
-npx playwright test tests/duckdb-csv.spec.js
+npx playwright test tests/duckdb-csv.spec.js           # どちらのビルドでも、両方式を確かめる
 ```
 
 100万行以上は、`node --max-old-space-size=9000` を付けて測ってください（測る道具の側がメモリーを使います）。`samples/` の見本は `data.mjs samples 1000` で作り直せます。

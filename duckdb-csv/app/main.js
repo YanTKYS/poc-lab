@@ -1,5 +1,6 @@
 // 画面。計算はワーカーに任せ、ここでは設定と結果の表示だけを行う。
 import { CATEGORIES, LIMITS, NUMBER, TEXT } from '../src/spec.js';
+import { duckdb } from '../vendor/engines.js';
 
 const $ = (s) => document.querySelector(s);
 const num = (n) => Number(n).toLocaleString('ja-JP');
@@ -263,6 +264,8 @@ async function save() {
   });
 }
 
+// 比較用のビルド（DUCKDB=1）のときだけ、計算方式を選べる
+for (const id of ['#engines', '#more-licenses']) $(id).hidden = !duckdb;
 $('#engine').onchange = refresh;
 $('#trim').onchange = drop;
 $('#ops').onchange = refresh;

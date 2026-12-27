@@ -3,8 +3,8 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { build as esbuild } from 'esbuild';
 import { DIR as MODELS, fetchModels } from '../offline-ocr/tools/models.mjs';
+import { placeDuckdb } from '../duckdb-csv/tools/duckdb.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const dist = path.join(root, 'dist');
@@ -156,21 +156,19 @@ for (const d of ['cmaps', 'standard_fonts']) {
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(ocVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
 
-// duckdb-csv: 画面・処理・架空の見本と、DuckDB-Wasm（通常のHTTPで動く eh だけ）・fflate を配置する。検証用の道具は公開しない。
-// DuckDB-Wasm のJSは apache-arrow を別に読み込む作りのため、ビルド時に1つにまとめる。WASM は IIS が既定で配信する .bin にする。
+// duckdb-csv: 画面・処理・架空の見本と fflate を配置する。検証用の道具は公開しない。
+// DuckDB-Wasm（約36MB）は採用見送りのため、比較用に DUCKDB=1 を付けたときだけ入れる。
 const dc = path.join(root, 'duckdb-csv');
 const dcVendor = path.join(dist, 'duckdb-csv', 'vendor');
-const duckdb = path.join(modules, '@duckdb/duckdb-wasm/dist');
+const duckdb = process.env.DUCKDB === '1';
 await mkdir(path.join(dcVendor, 'licenses'), { recursive: true });
-versions.duckdb = await installedVersion('@duckdb/duckdb-wasm');
 for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(dc, f), path.join(dist, 'duckdb-csv', f), { recursive: true });
-await esbuild({
-  stdin: { contents: `export { BROWSER_RUNTIME, VoidLogger, createDuckDB } from './duckdb-browser-blocking.mjs';`, resolveDir: duckdb },
-  bundle: true, format: 'esm', platform: 'browser', minify: true, legalComments: 'inline', outfile: path.join(dcVendor, 'duckdb.js'), logLevel: 'warning',
-});
-await cp(path.join(duckdb, 'duckdb-eh.wasm'), path.join(dcVendor, 'duckdb-eh.bin'));
+await writeFile(path.join(dcVendor, 'engines.js'), `export const duckdb = ${duckdb};\n`);
 await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(dcVendor, 'fflate.js'));
-await cp(path.join(dc, 'licenses'), path.join(dcVendor, 'licenses'), { recursive: true });
-for (const [from, to] of [['fflate/LICENSE', 'fflate'], ['apache-arrow/LICENSE.txt', 'apache-arrow'], ['apache-arrow/NOTICE.txt', 'apache-arrow-NOTICE'], ['flatbuffers/LICENSE', 'flatbuffers'], ['tslib/LICENSE.txt', 'tslib']]) await cp(path.join(modules, from), path.join(dcVendor, 'licenses', `${to}.txt`));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(dcVendor, 'licenses', 'fflate.txt'));
+if (duckdb) {
+  versions.duckdb = await installedVersion('@duckdb/duckdb-wasm');
+  await placeDuckdb(dcVendor);
+}
 
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

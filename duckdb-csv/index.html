@@ -17,7 +17,7 @@
 
     <section>
       <h2>1. ファイルを選ぶ</h2>
-      <p><label>計算方式 <select id="engine"><option value="duck">DuckDB-Wasm（約34MBを読み込む）</option><option value="plain">JavaScriptだけ（比較用）</option></select></label>
+      <p><label id="engines" hidden>計算方式 <select id="engine"><option value="plain">JavaScriptだけ</option><option value="duck">DuckDB-Wasm（比較用。約36MBを読み込む）</option></select></label>
         <button type="button" id="sample">架空の見本（各1,000行）を開く</button></p>
       <div class="pair">
         <div class="slot" data-slot="A"></div>
@@ -49,7 +49,7 @@
       <p><button type="button" id="save">この内容をCSVで保存</button></p>
       <p class="note">CSVの値は元のままですが、<strong>Excelで直接開くと、先頭の0が消える、長い番号が丸められる、日付や数式に変わることがあります。</strong>Excelの「データ」→「テキストまたはCSVから」で、列を「テキスト」にして読み込んでください。</p>
     </section>
-    <p class="hint">同梱ソフトの<a href="vendor/licenses/README.txt">ライセンス</a></p>
+    <p class="hint">同梱ソフトの<a href="vendor/licenses/fflate.txt">ライセンス（fflate）</a><span id="more-licenses" hidden>、<a href="vendor/licenses/README.txt">DuckDB-Wasm ほか</a></span></p>
   </main>
   <script type="module" src="app/main.js"></script>
 </body>

@@ -1,21 +1,37 @@
 // 大容量CSV・Excel突合PoC：外部通信なしで、2つの計算方式の結果が、作るときに決めた正解と全行で一致する。
 // データはすべて架空（duckdb-csv/tools/data.mjs）。
 import { test as base, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { detectDelimiter, inspect, parse, toUtf8 } from '../duckdb-csv/src/text.js';
 import { suggest } from '../duckdb-csv/src/spec.js';
 import { cp932, csv, make } from '../duckdb-csv/tools/data.mjs';
+import { placeDuckdb } from '../duckdb-csv/tools/duckdb.mjs';
 
 const APP = 'http://localhost:4173/poc-lab/duckdb-csv/';
 const CODE = { 一致: 1, 値が違う: 2, 複数対応: 3, Aだけ: 4, Bだけ: 5, Aのキーが空欄: 6, Bのキーが空欄: 7 };
 const ENGINES = [['duck', 'DuckDB'], ['plain', 'JavaScript']];
 
 const test = base.extend({
-  page: async ({ page, context }, use) => {
+  // 公開版には DuckDB-Wasm を入れない。両方式を比べるテストでは、比較用のビルド（DUCKDB=1）と同じ部品をここから渡す
+  duckdb: [true, { option: true }],
+  parts: [async ({}, use) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'duckdb-parts-'));
+    await placeDuckdb(dir);
+    await use(dir);
+    await rm(dir, { recursive: true });
+  }, { scope: 'worker' }],
+  page: async ({ page, context, duckdb, parts }, use) => {
     const problems = [];
     // 配信元以外への通信は、ワーカーからのものも含めて、すべて遮断する
     await context.route((u) => !u.href.startsWith(APP) && u.protocol !== 'blob:', (r) => { problems.push(`外部への通信: ${r.request().url()}`); return r.abort(); });
+    if (duckdb) {
+      await context.route('**/duckdb-csv/vendor/engines.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const duckdb = true;' }));
+      await context.route('**/duckdb-csv/vendor/duckdb.js', (r) => r.fulfill({ contentType: 'text/javascript', path: path.join(parts, 'duckdb.js') }));
+      await context.route('**/duckdb-csv/vendor/duckdb-eh.bin', (r) => r.fulfill({ contentType: 'application/octet-stream', path: path.join(parts, 'duckdb-eh.bin') }));
+    }
     page.on('pageerror', (e) => problems.push(e.message));
     await page.goto('duckdb-csv/');
     await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -161,55 +177,58 @@ for (const [engine, label] of ENGINES) {
     await run(page);
     await expect(page.locator('#place')).toContainText('1,500行');
   });
+
+  test(`Excel：先頭ゼロの文字列・日付・表示だけのゼロ・長い桁の注意を扱う（${label}）`, async ({ page }) => {
+    await page.selectOption('#engine', engine);
+    const c = (r, v, a = '') => `<c r="${r}"${a}>${v}</c>`;
+    const s = (r, t) => c(r, `<is><t>${t}</t></is>`, ' t="inlineStr"');
+    const book = zipSync(Object.fromEntries(Object.entries({
+      'xl/workbook.xml': '<workbook xmlns:r="r"><sheets><sheet name="控え" sheetId="1" state="hidden" r:id="rId1"/><sheet name="一覧" sheetId="2" r:id="rId2"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+      'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0000000"/><numFmt numFmtId="165" formatCode="ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>',
+      'xl/sharedStrings.xml': '<sst><si><t>番号</t></si><si><r><t>氏</t></r><r><t>名</t></r><rPh sb="0" eb="2"><t>シメイ</t></rPh></si></sst>',
+      'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1">${s('A1', '控え')}</row></sheetData></worksheet>`,
+      'xl/worksheets/sheet2.xml': `<worksheet><sheetData><row r="1">${c('A1', '<v>0</v>', ' t="s"')}${c('B1', '<v>1</v>', ' t="s"')}${s('C1', '額')}${s('D1', '日')}${s('E1', '長い数')}</row>
+        <row r="2">${s('A2', '0012')}${s('B2', '架空 &amp; 花子')}${c('C2', '<f>1+1</f><v>0.30000000000000004</v>')}${c('D2', '<v>46113</v>', ' s="2"')}${c('E2', '<v>1.2345678901234567E+19</v>')}</row>
+        <row r="3" hidden="1">${c('A3', '<v>12</v>', ' s="1"')}${c('C3', '<v>1000000</v>')}</row></sheetData></worksheet>`,
+    }).map(([k, v]) => [k, strToU8(v)])));
+    await put(page, 'A', 'a.xlsx', book);
+    const slot = page.locator('[data-slot="A"]');
+    await expect(slot).toContainText('2件・5列');
+    await expect(slot).toContainText('下の桁が失われています');
+    await expect(slot).toContainText('非表示の行1行も対象に含みます');
+    await page.click('[value="aggregate"]');
+    for (const n of ['番号', '氏名', '額', '日', '長い数']) await page.locator('[data-checks="by"]').getByLabel(n, { exact: true }).check();
+    await run(page);
+    expect((await save(page)).slice(1)).toEqual([['0012', '架空 & 花子', '0.3', '2026-04-01', '12345678901234600000', '1'], ['0000012', '', '1000000', '', '', '1']]);
+    await slot.locator('[data-option="sheet"]').selectOption('控え');
+    await expect(slot).toContainText('0件・1列');
+    await page.setInputFiles('#fileA', file('b.xlsx', 'PK壊れたファイル'));
+    await expect(status(page)).toContainText('Excelブック（.xlsx）として読めませんでした');
+  });
+
+  test(`停止：計算を捨てて止まり、同じ設定のまま、もう一度計算できる（${label}）`, async ({ page }) => {
+    await page.selectOption('#engine', engine);
+    const d = make(20_000);
+    await put(page, 'A', 'a.csv', csv(d.headA, d.a));
+    await put(page, 'B', 'b.csv', csv(d.headB, d.b));
+    await type(page, 'A', '更新日', 'number'); // 案から変えた扱いは、停止しても残る
+    await page.click('#run');
+    await page.click('#stop');
+    await expect(status(page)).toContainText('停止しました。結果はありません');
+    await expect(page.locator('#result')).toBeHidden();
+    await run(page);
+    await expect(page.locator('#check')).toContainText('検算：AもBも');
+    await expect(page.locator('[data-slot="A"]').getByLabel('更新日の扱い')).toHaveValue('number');
+    const rows = (await save(page)).slice(1);
+    // 比べる列がないので「値が違う」は「一致」になる
+    expect(rows.map((r) => [CODE[r[0]], r[4], r[13]].join('|')).sort()).toEqual(d.truth.map((t) => t.replace(/^2/, '1')).sort());
+  });
 }
-
-test('Excel：先頭ゼロの文字列・日付・表示だけのゼロ・長い桁の注意を扱う', async ({ page }) => {
-  const c = (r, v, a = '') => `<c r="${r}"${a}>${v}</c>`;
-  const s = (r, t) => c(r, `<is><t>${t}</t></is>`, ' t="inlineStr"');
-  const book = zipSync(Object.fromEntries(Object.entries({
-    'xl/workbook.xml': '<workbook xmlns:r="r"><sheets><sheet name="控え" sheetId="1" state="hidden" r:id="rId1"/><sheet name="一覧" sheetId="2" r:id="rId2"/></sheets></workbook>',
-    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
-    'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0000000"/><numFmt numFmtId="165" formatCode="ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>',
-    'xl/sharedStrings.xml': '<sst><si><t>番号</t></si><si><r><t>氏</t></r><r><t>名</t></r><rPh sb="0" eb="2"><t>シメイ</t></rPh></si></sst>',
-    'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1">${s('A1', '控え')}</row></sheetData></worksheet>`,
-    'xl/worksheets/sheet2.xml': `<worksheet><sheetData><row r="1">${c('A1', '<v>0</v>', ' t="s"')}${c('B1', '<v>1</v>', ' t="s"')}${s('C1', '額')}${s('D1', '日')}${s('E1', '長い数')}</row>
-      <row r="2">${s('A2', '0012')}${s('B2', '架空 &amp; 花子')}${c('C2', '<f>1+1</f><v>0.30000000000000004</v>')}${c('D2', '<v>46113</v>', ' s="2"')}${c('E2', '<v>1.2345678901234567E+19</v>')}</row>
-      <row r="3" hidden="1">${c('A3', '<v>12</v>', ' s="1"')}${c('C3', '<v>1000000</v>')}</row></sheetData></worksheet>`,
-  }).map(([k, v]) => [k, strToU8(v)])));
-  await put(page, 'A', 'a.xlsx', book);
-  const slot = page.locator('[data-slot="A"]');
-  await expect(slot).toContainText('2件・5列');
-  await expect(slot).toContainText('下の桁が失われています');
-  await expect(slot).toContainText('非表示の行1行も対象に含みます');
-  await page.click('[value="aggregate"]');
-  for (const n of ['番号', '氏名', '額', '日', '長い数']) await page.locator('[data-checks="by"]').getByLabel(n, { exact: true }).check();
-  await run(page);
-  expect((await save(page)).slice(1)).toEqual([['0012', '架空 & 花子', '0.3', '2026-04-01', '12345678901234600000', '1'], ['0000012', '', '1000000', '', '', '1']]);
-  await slot.locator('[data-option="sheet"]').selectOption('控え');
-  await expect(slot).toContainText('0件・1列');
-  await page.setInputFiles('#fileA', file('b.xlsx', 'PK壊れたファイル'));
-  await expect(status(page)).toContainText('Excelブック（.xlsx）として読めませんでした');
-});
-
-test('停止：計算を捨てて止まり、同じ設定のまま、もう一度計算できる', async ({ page }) => {
-  const d = make(20_000);
-  await put(page, 'A', 'a.csv', csv(d.headA, d.a));
-  await put(page, 'B', 'b.csv', csv(d.headB, d.b));
-  await type(page, 'A', '更新日', 'number'); // 案から変えた扱いは、停止しても残る
-  await page.click('#run');
-  await page.click('#stop');
-  await expect(status(page)).toContainText('停止しました。結果はありません');
-  await expect(page.locator('#result')).toBeHidden();
-  await run(page);
-  await expect(page.locator('#check')).toContainText('検算：AもBも');
-  await expect(page.locator('[data-slot="A"]').getByLabel('更新日の扱い')).toHaveValue('number');
-  const rows = (await save(page)).slice(1);
-  // 比べる列がないので「値が違う」は「一致」になる
-  expect(rows.map((r) => [CODE[r[0]], r[4], r[13]].join('|')).sort()).toEqual(d.truth.map((t) => t.replace(/^2/, '1')).sort());
-});
 
 test('計算部品が届かないときは、待ち続けずに理由を示す。JavaScript方式では使える', async ({ page, context }) => {
   await context.route('**/duckdb-eh.bin', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.selectOption('#engine', 'duck');
   await page.click('#sample');
   await expect(status(page)).toContainText('計算部品を読み込めませんでした（404）');
   await page.selectOption('#engine', 'plain');
@@ -222,6 +241,7 @@ test('メモリーが足りないときは、結果を出さずに止まり、�
   let limit = '8MB';
   await context.route('**/src/duck.js', (r) => r.fulfill({ contentType: 'text/javascript', body: source.replace(`memory_limit='2GB'`, `memory_limit='${limit}'`) }));
   const d = make(20_000);
+  await page.selectOption('#engine', 'duck');
   await page.setInputFiles('#fileA', file('a.csv', csv(d.headA, d.a)));
   await expect(status(page)).toContainText('メモリーが足りないため、止めました。結果はありません', { timeout: 30_000 });
   await expect(page.locator('#work')).toBeHidden();
@@ -243,4 +263,18 @@ test('DuckDB：SQLからも、許可した3つの名前以外のファイル・H
   }, APP);
   expect(got[0]).toBe('v1.4.3');
   for (const m of got.slice(1)) expect(m).toMatch(/disabled (by|through) configuration|configuration has been locked|not in the catalog|does not exist|Cannot change/);
+});
+
+test.describe('公開版', () => {
+  test.use({ duckdb: false });
+  test('DuckDB-Wasm を含まず、JavaScript方式だけで見本を計算できる', async ({ page, request }) => {
+    test.skip(process.env.DUCKDB === '1', '比較用のビルドでは対象外');
+    for (const f of ['duckdb.js', 'duckdb-eh.bin', 'licenses/duckdb.txt']) expect((await request.get(`${APP}vendor/${f}`)).status(), f).toBe(404);
+    expect((await request.get(`${APP}vendor/licenses/fflate.txt`)).status()).toBe(200);
+    await expect(page.locator('#engines')).toBeHidden();
+    await expect(page.locator('#more-licenses')).toBeHidden();
+    await sample(page);
+    await run(page);
+    await expect(page.locator('#check')).toContainText('検算：AもBも');
+  });
 });

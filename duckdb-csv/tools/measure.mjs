@@ -1,5 +1,5 @@
 // 公開する画面をそのまま操作し、正解との一致・時間・ピークメモリーを測る（Linux のみ。/proc を読む）。
-// 使い方：npm run serve を別に動かし、node duckdb-csv/tools/measure.mjs 方式 行数 [回数] [xlsx]
+// 使い方：DUCKDB=1 npm run build の後、npm run serve を別に動かし、node duckdb-csv/tools/measure.mjs 方式 行数 [回数] [xlsx]
 import { chromium } from '@playwright/test';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -50,7 +50,7 @@ try {
     let bytes = 0;
     page.context().on('response', async (r) => { bytes += Number((await r.allHeaders())['content-length'] ?? (await r.body().catch(() => '')).length); });
     await page.goto(URL_);
-    await page.selectOption('#engine', engine);
+    if (engine === 'duck') await page.selectOption('#engine', engine);
     const settled = async () => { // 「停止する」が隠れるまで待ち、画面の経過秒を読む
       await page.locator('#stop').waitFor({ state: 'hidden', timeout: 300_000 });
       const t = await page.locator('#status').innerText();
