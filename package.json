@@ -11,6 +11,13 @@
   },
   "devDependencies": {
     "@duckdb/duckdb-wasm": "1.32.0",
+    "@expo-google-fonts/biz-udgothic": "0.4.0",
+    "@expo-google-fonts/biz-udmincho": "0.4.0",
+    "@pdfme/common": "6.2.8",
+    "@pdfme/generator": "6.2.8",
+    "@pdfme/pdf-lib": "6.2.8",
+    "@pdfme/schemas": "6.2.8",
+    "@pdfme/ui": "6.2.8",
     "@playwright/test": "1.56.1",
     "@tesseract.js-data/jpn": "1.0.0",
     "@tesseract.js-data/jpn_vert": "1.0.0",
