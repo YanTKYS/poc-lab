@@ -17,6 +17,16 @@ export async function fullText(name, texts) {
   return all.map((t) => t.replace(/\r/g, '').trim()).join('\n\n');
 }
 
+// ファイルの中身と、ソースマップにある元のソース。公開時に消されたコメントも見るため
+export async function sourcesOf(file) {
+  const out = [await readFile(file, 'utf8')];
+  if (existsSync(`${file}.map`)) {
+    const map = JSON.parse(await readFile(`${file}.map`, 'utf8'));
+    map.sources.forEach((s, i) => { if (!s.includes('node_modules/') && map.sourcesContent?.[i]) out.push(map.sourcesContent[i]); });
+  }
+  return out;
+}
+
 // ソースのコメントにある著作権表示。package.json の表示には出ない、別の権利者の部分を拾うため
 export function copyrights(sources) {
   const found = new Map();
