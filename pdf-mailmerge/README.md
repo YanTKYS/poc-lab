@@ -103,10 +103,25 @@ pdfme は次のことを黙って行います。そのため、右の対策を�
 
 - **置く大きさは約36MB**、最初に読み込むのは約32MBです（編集画面の様式表示に使うPDFium 14MB、書体10MB、pdfme 7MB）。閉域の遅い回線では、最初の表示を測ってください。
 - 必要なのは静的ファイルだけです。HTTPSも、サーバーの特別な設定も要りません。配信するファイルの種類は `.html .css .js .ttf .pdf .csv .bin .txt` です。404になる種類があれば、IISのMIMEの種類に加えてください。
-- **`@pdfme/ui` は、多くの部品を埋め込んだ形で配られています。** うち26個は、版がどこにも書かれていません。`npm audit` に出ないため、脆弱性が見つかっても気付けず、個別に更新もできません。pdfme 自体の更新で対応することになります。
+- **`@pdfme/ui` などは、160個の部品を埋め込んだ形で配られています。** `npm audit` には出ないため、脆弱性が見つかっても気付きにくく、個別に更新もできません。pdfme 自体の更新で対応することになります。版の一覧は [`licenses/embedded.json`](licenses/embedded.json) にあります。
 - 埋め込まれた DOMPurify 3.4.17 には既知の脆弱性があります（GHSA-qm7q-q8h9-jg8q、GHSA-hrxw-jjj6-2g2j）。どちらも特定の設定（`SAFE_FOR_TEMPLATES`）を使う場合のものです。このPoCは文字の枠しか使わず、HTMLやSVGを受け取りません。pdfme 内での使われ方までは追っていません。
 - 編集画面の表示に、CSPで `style-src 'unsafe-inline'` を許す必要がありました。
-- ライセンスの全文は、ビルド時に `vendor/licenses/` へ集めます。版の分からない26個と、配布物に全文のない6個は、npm の表示（MIT。`component-indexof` だけは表示なし）によります。書体をPDFに埋め込むことは OFL で認められています。
+- 書体をPDFに埋め込むことは、OFL で認められています。
+
+### 同梱する部品のライセンス
+
+画面の下のリンクから、部品ごとの権利表示と全文を見られます（配布物の `vendor/licenses/`）。1つでも全文が欠けると、ビルドが止まります。
+
+| 対象 | 調べ方 |
+| --- | --- |
+| pdfme に埋め込まれた160個 | 配布物のソースマップと、上流の 6.2.8 の lock から版を特定。その版の npm の配布物と、埋め込まれたソースがすべて一致することを確かめ、そこからライセンスを取った |
+| PDFium（編集画面の様式表示） | 上流の公開物（pdfium-lib 7902）とハッシュが一致。中に入っている部品（FreeType、HarfBuzz、ICU など）を静的ライブラリから数え、全文を添えた。全文は、近い版（7920）を配る PyPI の `pypdfium2` などから取った |
+| ビルド時にまとめる部品 | 実際に含まれたものだけを集める。ソースのコメントにある著作権表示も拾う（QR・バーコード部品の Terry Burton、展開部品の Google など、`package.json` に出ない権利者がいるため） |
+| 書体 Roboto、Unicode の表 | pdfme の中に入っていたため、個別に追加 |
+
+- 公開された `@pdfme/ui` 6.2.8 は、上流の lock と違う版（antd など15個）で作られていました。そのため、lock だけでは版が分かりません。
+- **`component-classes`・`dfa`・`brotli`（brotli.js）は、上流に「MIT」とあるだけで、著作権表示と全文が公開されていません。** 作者名と標準の MIT の全文を添え、その旨を書きました。
+- 権利の判断を専門家に確かめたわけではありません。
 
 ## 実機での確認手順
 
@@ -142,3 +157,4 @@ node pdf-mailmerge/tools/barcode.mjs 出力.pdf    # バーコードの見本
 - 手元の Chromium を使うときは、`CHROMIUM` に実行ファイルの場所を指定します。
 - `test-data/protected.pdf` は、架空の様式に印刷だけを許す保護を pypdf でかけたものです。
 - pdfme は、ビルド時に esbuild で1つのファイルにまとめます（[`tools/build.mjs`](tools/build.mjs)）。
+- pdfme の版を上げたら、`node pdf-mailmerge/tools/licenses.mjs` でライセンスの一覧を作り直します。作り直さないと、ビルドが止まります。PDFium の版が変わったときは、`licenses/pdfium.txt` も見直します。

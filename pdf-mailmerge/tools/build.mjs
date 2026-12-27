@@ -1,8 +1,9 @@
 // pdf-mailmerge の公開用ファイルを dist/ に作る。scripts/build.mjs から呼ぶ（この道具は公開しない）。
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
+import { LICENSES, copyrights, format, fullText, isLicense } from './notices.mjs';
 
 export async function buildMailmerge({ root, dist, modules }) {
   const src = path.join(root, 'pdf-mailmerge');
@@ -14,7 +15,7 @@ export async function buildMailmerge({ root, dist, modules }) {
   // pdfme と、その依存を1つのファイルにまとめる
   const { metafile } = await build({
     entryPoints: [path.join(src, 'src/pdfme-entry.js')], outfile: path.join(vendor, 'pdfme.js'), absWorkingDir: root,
-    bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', metafile: true, logLevel: 'error',
+    bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'linked', metafile: true, logLevel: 'error',
     external: ['node:*'], define: { 'process.env.NODE_ENV': '"production"' },
   });
   // 編集画面が様式の表示に使うワーカー（PDFium）。場所と名前は pdfme の決まりに合わせる
@@ -31,27 +32,33 @@ export async function buildMailmerge({ root, dist, modules }) {
     for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(vendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
   }
 
-  // まとめたライブラリのライセンスを、実際に含まれたものだけ集める
-  const names = new Set(['fflate', 'pdfjs-dist', 'clawpdf']);
+  // ライセンス。全文のない部品が1つでもあれば、公開用のファイルを作らずに止める
+  const bundled = new Map();
   for (const f of Object.keys(metafile.inputs)) {
-    const m = f.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)\//);
-    if (m) names.add(m[1]);
+    const m = /^((?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(f);
+    if (m) bundled.set(m[1], [...(bundled.get(m[1]) ?? []), f]);
   }
-  // @pdfme/ui と PDFium のワーカーは、配布の時点で別のパッケージを含む。その分は同梱の対応表（.map）から拾う
-  const packageOf = (p) => [...p.matchAll(/node_modules\/((?:@[^/]+\/)?[^/]+)/g)].at(-1)?.[1];
-  for (const f of ['ui/dist/index.js.map', ...(await readdir(assets)).filter((n) => n.endsWith('.map')).map((n) => `converter/dist/assets/${n}`)]) {
-    for (const s of JSON.parse(await readFile(path.join(modules, '@pdfme', f), 'utf8')).sources) if (packageOf(s)) names.add(packageOf(s));
+  for (const n of ['fflate', 'pdfjs-dist']) bundled.set(`node_modules/${n}`, []);
+  const entries = [];
+  for (const dir of [...bundled.keys()].sort()) {
+    const { name, version, license } = JSON.parse(await readFile(path.join(root, dir, 'package.json'), 'utf8'));
+    const texts = await Promise.all((await readdir(path.join(root, dir))).filter(isLicense).map((f) => readFile(path.join(root, dir, f), 'utf8')));
+    entries.push({ name, version, license, text: await fullText(name, texts), copyrights: copyrights(await Promise.all(bundled.get(dir).map((f) => readFile(path.join(root, f), 'utf8')))) });
   }
-  const parts = [], unknown = [];
-  for (const n of [...names].sort()) {
-    const dir = path.join(modules, n);
-    if (!existsSync(dir)) { unknown.push(n); continue; }
-    const { version, license } = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
-    const own = path.join(src, 'licenses', `${n.startsWith('@pdfme/') ? 'pdfme' : n}-LICENSE.txt`);
-    const files = (await readdir(dir)).filter((f) => /^(licen[cs]e|notice|third_party)/i.test(f)).map((f) => path.join(dir, f));
-    const text = await Promise.all((files.length ? files : [own]).filter(existsSync).map((f) => readFile(f, 'utf8')));
-    parts.push(`${'='.repeat(72)}\n${n} ${version}（${license}）\n${'='.repeat(72)}\n${text.join('\n') || '（配布物に全文なし。package.json の表示による）'}\n`);
+  const extra = (f) => readFile(path.join(LICENSES, 'extra', f), 'utf8');
+  entries.push(
+    { name: 'pdfjs-dist に含まれる core-js', version: '', license: 'MIT', text: await extra('core-js.txt'), copyrights: [] },
+    { name: 'pdfjs-dist に含まれる OpenJPEG', version: '', license: 'BSD-2-Clause', text: await extra('openjpeg.txt'), copyrights: [] },
+    { name: '@pdfme/common に含まれる書体 Roboto', version: '2.137', license: 'Apache-2.0', text: `Copyright 2011 Google Inc. All Rights Reserved.\n\n${await extra('apache-2.0.txt')}`, copyrights: [] },
+    { name: '@pdfme/schemas に含まれる Unicode の改行の分類表', version: '18.0.0', license: 'Unicode-3.0', text: await extra('unicode.txt'), copyrights: [] },
+  );
+  await writeFile(path.join(vendor, 'licenses', 'THIRD-PARTY.txt'), `このフォルダーの部品のライセンス\n\n- pdfme.js・fflate.js・pdfjs/：このファイル\n- @pdfme/* の配布物に、もとから埋め込まれている部品：EMBEDDED.txt\n- assets/ の PDFium：PDFIUM.txt\n- fonts/：biz-udgothic-OFL.txt・biz-udmincho-OFL.txt\n- pdfjs/cmaps/・pdfjs/standard_fonts/：各フォルダーの LICENSE\n\n${format(entries)}`);
+
+  // 埋め込まれた部品の一覧は、調べたときと同じ配布物でなければ使えない（licenses.mjs で作り直す）
+  const { sha256 } = JSON.parse(await readFile(path.join(LICENSES, 'embedded.json'), 'utf8'));
+  for (const [f, hash] of Object.entries(sha256)) {
+    if (createHash('sha256').update(await readFile(path.join(modules, '@pdfme', f))).digest('hex') !== hash) throw new Error(`@pdfme/${f} が、ライセンスを調べたときと違います。node pdf-mailmerge/tools/licenses.mjs で作り直してください。`);
   }
-  if (unknown.length) parts.push(`${'='.repeat(72)}\n@pdfme/ui の配布物に含まれ、版と全文を確かめられないもの（npm の表示は、2026-12-27 の時点で MIT。component-indexof だけは表示なし）\n${'='.repeat(72)}\n${unknown.join('\n')}\n`);
-  await writeFile(path.join(vendor, 'licenses', 'THIRD-PARTY.txt'), parts.join('\n'));
+  await cp(path.join(LICENSES, 'embedded.txt'), path.join(vendor, 'licenses', 'EMBEDDED.txt'));
+  await cp(path.join(LICENSES, 'pdfium.txt'), path.join(vendor, 'licenses', 'PDFIUM.txt'));
 }

@@ -1,6 +1,8 @@
+（配布物に全文がないため、上流の daybrush/css-styled master/LICENSE から取得）
+
 MIT License
 
-Copyright (c) 2020 HandDot
+Copyright (c) 2019 Daybrush
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
