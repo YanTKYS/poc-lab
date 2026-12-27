@@ -1,0 +1,435 @@
+{
+ "broken.docx": {
+  "items": [],
+  "error": "broken",
+  "note": "途中で切れたファイル"
+ },
+ "cut.pdf": {
+  "items": [],
+  "error": "broken",
+  "note": "途中で切れたPDF"
+ },
+ "docx-bomb.docx": {
+  "items": [],
+  "gap": true,
+  "note": "展開すると840MB（申告は1,000バイト）"
+ },
+ "docx-clean-lo.docx": {
+  "items": [
+   "hidden-text"
+  ],
+  "note": "同上。LibreOffice は webHidden を本物の隠し文字に変えて保存するため、検出が正しい"
+ },
+ "docx-clean.docx": {
+  "items": [],
+  "note": "正常例：目次の webHidden を含む"
+ },
+ "docx-dtd.docx": {
+  "items": [],
+  "gap": true,
+  "note": "実体展開を含むXML"
+ },
+ "docx-risk-lo.docx": {
+  "items": [
+   "comment",
+   "crop",
+   "doc-image",
+   "hidden-text",
+   "revision"
+  ],
+  "note": "LibreOffice で保存し直したもの"
+ },
+ "docx-risk.docx": {
+  "items": [
+   "comment",
+   "crop",
+   "doc-image",
+   "hidden-text",
+   "revision"
+  ],
+  "note": "変更履歴、隠し文字、コメント、トリミングした位置情報付きの写真"
+ },
+ "docx-style-header.docx": {
+  "items": [
+   "hidden-text",
+   "revision"
+  ],
+  "note": "スタイルで指定した隠し文字、ヘッダーの変更履歴"
+ },
+ "docx-template.docx": {
+  "items": [
+   "link"
+  ],
+  "note": "共有フォルダーのひな形の場所"
+ },
+ "docx-white-text.docx": {
+  "items": [],
+  "miss": [
+   "hidden-text"
+  ],
+  "note": "白い文字（Wordでは検査していない）"
+ },
+ "empty.pdf": {
+  "items": [],
+  "error": "broken",
+  "note": "空のファイル"
+ },
+ "image.gif": {
+  "items": [],
+  "error": "unsupported",
+  "note": "非対応の画像"
+ },
+ "image.webp": {
+  "items": [],
+  "error": "unsupported",
+  "note": "非対応の画像"
+ },
+ "locked.pdf": {
+  "items": [],
+  "error": "encrypted",
+  "note": "開くためのパスワード"
+ },
+ "locked.xlsx": {
+  "items": [],
+  "error": "encrypted",
+  "note": "開くためのパスワード（Office形式）"
+ },
+ "old.xls": {
+  "items": [],
+  "error": "unsupported",
+  "note": "古い形式"
+ },
+ "open.ods": {
+  "items": [],
+  "error": "unsupported",
+  "note": "OpenDocument"
+ },
+ "pdf-annot-box.pdf": {
+  "items": [
+   "pdf-annot",
+   "pdf-covered"
+  ],
+  "note": "注釈の黒い四角で隠した文字"
+ },
+ "pdf-as.docx": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "拡張子が違う（中身で見分ける）"
+ },
+ "pdf-attach.pdf": {
+  "items": [
+   "pdf-annot",
+   "pdf-attach"
+  ],
+  "note": "添付ファイルとメモ"
+ },
+ "pdf-black-on-black.pdf": {
+  "items": [
+   "pdf-same-color"
+  ],
+  "note": "黒い四角の上の黒い文字"
+ },
+ "pdf-clean.pdf": {
+  "items": [],
+  "note": "正常例：文字を消した墨消し、帯、網掛け、蛍光ペン、取り消し線など"
+ },
+ "pdf-crop.pdf": {
+  "items": [
+   "pdf-outside"
+  ],
+  "note": "切り抜きで隠した文字"
+ },
+ "pdf-embedded-font.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "フォントを埋め込んだPDF"
+ },
+ "pdf-field.pdf": {
+  "items": [
+   "pdf-field"
+  ],
+  "note": "非表示の入力欄の値"
+ },
+ "pdf-from-docx.pdf": {
+  "items": [],
+  "note": "正常例：WordからのPDF"
+ },
+ "pdf-from-pptx.pdf": {
+  "items": [],
+  "note": "正常例：PowerPointからのPDF"
+ },
+ "pdf-half-box.pdf": {
+  "items": [],
+  "miss": [
+   "pdf-covered"
+  ],
+  "note": "文字の下半分だけを隠す四角"
+ },
+ "pdf-image-box.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "黒い画像を貼って隠した文字"
+ },
+ "pdf-layer.pdf": {
+  "items": [
+   "pdf-layer"
+  ],
+  "note": "非表示のレイヤー"
+ },
+ "pdf-marker.pdf": {
+  "items": [
+   "pdf-annot",
+   "pdf-covered"
+  ],
+  "note": "太い手書きの線で塗ったもの"
+ },
+ "pdf-old.pdf": {
+  "items": [
+   "pdf-old"
+  ],
+  "note": "追記保存"
+ },
+ "pdf-outlined.pdf": {
+  "items": [],
+  "miss": [
+   "pdf-covered"
+  ],
+  "note": "図形に変えた文字の上の黒い四角"
+ },
+ "pdf-owner-only.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "コピー禁止だけのPDF（開けるので検査できる）"
+ },
+ "pdf-photo-gps.pdf": {
+  "items": [],
+  "miss": [
+   "gps"
+  ],
+  "note": "PDFに入った写真の位置情報"
+ },
+ "pdf-pptx-box.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "PowerPoint で黒い四角を重ね、PDFにしたもの"
+ },
+ "pdf-redact.pdf": {
+  "items": [
+   "pdf-redact"
+  ],
+  "note": "墨消しの範囲を指定しただけ"
+ },
+ "pdf-risk.pdf": {
+  "items": [
+   "pdf-covered",
+   "pdf-invisible",
+   "pdf-same-color"
+  ],
+  "note": "黒い四角の下の文字、白い文字、黒塗りした画像に残るOCRの文字"
+ },
+ "pdf-rotated.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "斜めの文字と図形"
+ },
+ "pdf-rounded.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "角の丸い黒い図形"
+ },
+ "pdf-scan-box.pdf": {
+  "items": [
+   "pdf-over-image"
+  ],
+  "note": "スキャン画像の上に黒い四角を重ねたもの"
+ },
+ "pdf-scan-clean.pdf": {
+  "items": [],
+  "note": "画像そのものを黒く塗ったもの（正しい処理）"
+ },
+ "pdf-vertical.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "縦書き"
+ },
+ "pdf-white-box.pdf": {
+  "items": [
+   "pdf-covered"
+  ],
+  "note": "白い四角で消し、上から打ち直したもの"
+ },
+ "pdf-word-highlight.pdf": {
+  "items": [
+   "pdf-same-color"
+  ],
+  "note": "Word の黒い蛍光ペン・網掛けをPDFにしたもの"
+ },
+ "photo-bad-exif.jpg": {
+  "items": [],
+  "gap": true,
+  "note": "撮影情報の表が壊れている"
+ },
+ "photo-clean.jpg": {
+  "items": [],
+  "note": "撮影情報なし"
+ },
+ "photo-clean.png": {
+  "items": [],
+  "note": "情報なし"
+ },
+ "photo-comment.jpg": {
+  "items": [],
+  "note": "コメント（念のため）"
+ },
+ "photo-cut.jpg": {
+  "items": [],
+  "gap": true,
+  "note": "途中で切れた画像"
+ },
+ "photo-gps.png": {
+  "items": [
+   "gps"
+  ],
+  "note": "PNG の eXIf"
+ },
+ "photo-raw-profile.png": {
+  "items": [
+   "gps"
+  ],
+  "note": "ImageMagick 式に文字で入った Exif"
+ },
+ "photo-risk.jpg": {
+  "items": [
+   "gps",
+   "person"
+  ],
+  "note": "Exif：緯度経度・撮影者・機器の番号・日時"
+ },
+ "photo-shot-only.jpg": {
+  "items": [],
+  "note": "日時と機種だけ（念のため）"
+ },
+ "photo-tail.jpg": {
+  "items": [
+   "tail"
+  ],
+  "note": "画像の終わりの後ろに、切り抜く前の画像"
+ },
+ "photo-xmp.png": {
+  "items": [
+   "gps",
+   "person"
+  ],
+  "note": "圧縮された XMP の位置情報、作成者"
+ },
+ "pptx-box.pptx": {
+  "items": [],
+  "miss": [
+   "pdf-covered"
+  ],
+  "note": "同じスライドの元ファイル（図形の下の文字は、PDFでしか検査していない）"
+ },
+ "pptx-clean-lo.pptx": {
+  "items": [],
+  "note": "同上（正常例）"
+ },
+ "pptx-clean.pptx": {
+  "items": [],
+  "note": "正常例：空のノートを含む"
+ },
+ "pptx-risk-lo.pptx": {
+  "items": [
+   "hidden-shape",
+   "hidden-slide",
+   "note",
+   "off-slide"
+  ],
+  "note": "LibreOffice で保存し直したもの（グラフの元データのブックは、保存時になくなる）"
+ },
+ "pptx-risk.pptx": {
+  "items": [
+   "comment",
+   "embedded",
+   "hidden-shape",
+   "hidden-slide",
+   "note",
+   "off-slide"
+  ],
+  "note": "ノート、コメント、非表示のスライドと図形、枠外の図形、グラフの元データ"
+ },
+ "text.txt": {
+  "items": [],
+  "error": "unsupported",
+  "note": "対応していない形式"
+ },
+ "xlsx-bad-crc.xlsx": {
+  "items": [
+   "comment",
+   "hidden-sheet"
+  ],
+  "gap": true,
+  "note": "シートの一部が化けている（ほかのシートは検査する）"
+ },
+ "xlsx-clean-lo.xlsx": {
+  "items": [],
+  "note": "同上（正常例）"
+ },
+ "xlsx-clean.xlsx": {
+  "items": [],
+  "note": "正常例：白抜きの見出し、条件のないフィルター、空の非表示列、Webリンク"
+ },
+ "xlsx-external.xlsx": {
+  "items": [
+   "data-model",
+   "link"
+  ],
+  "note": "共有フォルダーのブックの参照と、残った値。外部データの接続"
+ },
+ "xlsx-pivot.xlsx": {
+  "items": [
+   "pivot"
+  ],
+  "note": "集計表の中に元の明細20件"
+ },
+ "xlsx-risk-lo.xlsx": {
+  "items": [
+   "comment",
+   "filter-row",
+   "hidden-col",
+   "hidden-row",
+   "hidden-sheet",
+   "invisible-cell"
+  ],
+  "note": "同じ内容を LibreOffice で保存し直したもの"
+ },
+ "xlsx-risk.xlsx": {
+  "items": [
+   "comment",
+   "filter-row",
+   "hidden-col",
+   "hidden-row",
+   "hidden-sheet",
+   "invisible-cell"
+  ],
+  "note": "非表示のシート2種・行・列、フィルター、白い文字と「;;;」、コメント"
+ },
+ "xlsx-rows.xlsx": {
+  "items": [],
+  "note": "3,000行の正常例"
+ },
+ "xlsx-table-image.xlsx": {
+  "items": [
+   "doc-image",
+   "filter-row"
+  ],
+  "note": "テーブルのフィルター、位置情報付きの写真の貼り付け"
+ }
+}
