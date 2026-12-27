@@ -155,4 +155,31 @@ for (const d of ['cmaps', 'standard_fonts']) {
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(ocVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
 
+// offline-gis: 画面・処理・架空の背景地図と見本、MapLibre GL JS・PMTiles・proj4js・fflate を配置する。正解データと道具は公開しない。
+// IIS が既定で配信しない拡張子を避け、.mjs は .js に、背景地図（PMTiles）は .bin にしている。
+const og = path.join(root, 'offline-gis');
+const ogVendor = path.join(dist, 'offline-gis', 'vendor');
+for (const d of ['maplibre', 'licenses']) await mkdir(path.join(ogVendor, d), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'map', 'samples']) await cp(path.join(og, f), path.join(dist, 'offline-gis', f), { recursive: true });
+for (const n of ['maplibre-gl', 'pmtiles', 'proj4']) versions[n] = await installedVersion(n);
+for (const f of ['maplibre-gl', 'maplibre-gl-worker']) await cp(path.join(modules, 'maplibre-gl/dist', `${f}.mjs`), path.join(ogVendor, 'maplibre', `${f}.js`));
+await cp(path.join(modules, 'maplibre-gl/dist/maplibre-gl.css'), path.join(ogVendor, 'maplibre', 'maplibre-gl.css'));
+await cp(path.join(modules, 'pmtiles/dist/pmtiles.js'), path.join(ogVendor, 'pmtiles.js'));
+await cp(path.join(modules, 'proj4/dist/proj4.js'), path.join(ogVendor, 'proj4.js'));
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(ogVendor, 'fflate.js'));
+await cp(path.join(og, 'licenses'), path.join(ogVendor, 'licenses'), { recursive: true });
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(ogVendor, 'licenses', 'fflate-LICENSE.txt'));
+await cp(path.join(modules, 'maplibre-gl/LICENSE.txt'), path.join(ogVendor, 'licenses', 'maplibre-gl-LICENSE.txt'));
+// ライブラリの中に含まれる部品の権利表示を、1つのファイルにまとめる
+const notices = async (out, names) => {
+  const texts = await Promise.all(names.map(async (n) => {
+    const files = await readdir(path.join(modules, n));
+    const file = files.find((f) => /^licen[cs]e/i.test(f)) ?? files.find((f) => /^readme/i.test(f)); // murmurhash-js は README に全文がある
+    return `===== ${n} ${JSON.parse(await readFile(path.join(modules, n, 'package.json'), 'utf8')).version} =====\n\n${await readFile(path.join(modules, n, file), 'utf8')}`;
+  }));
+  await writeFile(path.join(ogVendor, 'licenses', out), texts.join('\n\n'));
+};
+await notices('proj4-LICENSE.txt', ['proj4', 'mgrs', 'wkt-parser']);
+await notices('maplibre-gl-ThirdParty.txt', ['@mapbox/point-geometry', '@mapbox/tiny-sdf', '@mapbox/unitbezier', '@mapbox/vector-tile', '@maplibre/geojson-vt', '@maplibre/maplibre-gl-style-spec', '@maplibre/mlt', '@maplibre/vt-pbf', 'bidi-js', 'earcut', 'gl-matrix', 'kdbush', 'murmurhash-js', 'pbf', 'potpack', 'tinyqueue', 'zustand']);
+
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

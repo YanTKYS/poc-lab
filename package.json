@@ -14,10 +14,13 @@
     "@tesseract.js-data/jpn": "1.0.0",
     "@tesseract.js-data/jpn_vert": "1.0.0",
     "fflate": "0.8.3",
+    "maplibre-gl": "6.23.1",
     "mermaid": "12.1.0",
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "4.10.38",
     "pele": "1.13.0",
+    "pmtiles": "4.5.0",
+    "proj4": "2.23.1",
     "tesseract.js": "7.0.0"
   }
 }
