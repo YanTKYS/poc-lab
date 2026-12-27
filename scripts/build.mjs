@@ -156,6 +156,20 @@ for (const d of ['cmaps', 'standard_fonts']) {
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(ocVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
 
+// publish-check: 画面・処理・架空の見本と、fflate・exifr・PDF.js を配置する。検証用の道具と試験データは公開しない。
+const pc = path.join(root, 'publish-check');
+const pcVendor = path.join(dist, 'publish-check', 'vendor');
+await mkdir(path.join(pcVendor, 'pdfjs', 'cmaps'), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(pc, f), path.join(dist, 'publish-check', f), { recursive: true });
+await installedVersion('exifr');
+await cp(path.join(modules, 'exifr/dist/full.esm.js'), path.join(pcVendor, 'exifr.js'));
+await cp(path.join(modules, 'exifr/LICENSE'), path.join(pcVendor, 'LICENSE-exifr.txt'));
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(pcVendor, 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(pcVendor, 'LICENSE-fflate.txt'));
+await cp(path.join(pdfjs, 'LICENSE'), path.join(pcVendor, 'LICENSE-pdfjs.txt'));
+for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build', `${f}.min.mjs`), path.join(pcVendor, 'pdfjs', `${f}.min.js`));
+for (const f of await readdir(path.join(pdfjs, 'cmaps'))) await cp(path.join(pdfjs, 'cmaps', f), path.join(pcVendor, 'pdfjs', 'cmaps', f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
+
 // pdf-mailmerge: 画面・処理・架空の見本と、pdfme（esbuild でまとめる）・書体・PDF.js・fflate を配置する。検証用の道具は公開しない。
 for (const n of ['@pdfme/common', '@pdfme/generator', '@pdfme/pdf-lib', '@pdfme/schemas', '@pdfme/ui', '@expo-google-fonts/biz-udgothic', '@expo-google-fonts/biz-udmincho', 'esbuild']) versions[n] = await installedVersion(n);
 await buildMailmerge({ root, dist, modules });
