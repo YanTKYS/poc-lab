@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>大容量CSV・Excelの突合と集計 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <main>
+    <p><a href="../">PoC Lab</a></p>
+    <h1>大容量CSV・Excelの突合と集計（検証用）</h1>
+    <p class="note"><strong>検証用の試作です。架空のデータだけを使ってください。</strong>数万〜数十万行の表を、この端末の中だけで突き合わせ・集計します。送信も保存もせず、元のファイルは変更しません。</p>
+    <noscript>JavaScript を有効にしてください。</noscript>
+
+    <section>
+      <h2>1. ファイルを選ぶ</h2>
+      <p><label>計算方式 <select id="engine"><option value="duck">DuckDB-Wasm（約34MBを読み込む）</option><option value="plain">JavaScriptだけ（比較用）</option></select></label>
+        <button type="button" id="sample">架空の見本（各1,000行）を開く</button></p>
+      <div class="pair">
+        <div class="slot" data-slot="A"></div>
+        <div class="slot" data-slot="B"></div>
+      </div>
+    </section>
+
+    <section id="work" hidden>
+      <h2>2. 計算を選ぶ</h2>
+      <p id="ops" role="radiogroup" aria-label="計算">
+        <label><input type="radio" name="op" value="match" checked> 2つの表を突き合わせる</label>
+        <label><input type="radio" name="op" value="duplicates"> 重複を探す（A）</label>
+        <label><input type="radio" name="op" value="aggregate"> 件数・合計を集計する（A）</label>
+      </p>
+      <div id="form"></div>
+      <p><label><input type="checkbox" id="trim"> 文字列を比べるとき、前後の空白を無視する</label></p>
+      <button type="button" id="run">計算する</button>
+    </section>
+
+    <p id="status" role="status" aria-live="polite"></p>
+    <p><button type="button" id="stop" hidden>停止する</button></p>
+
+    <section id="result" hidden>
+      <h2>3. 結果</h2>
+      <div id="summary"></div>
+      <p id="filter"></p>
+      <div class="scroll"><table id="rows"></table></div>
+      <p><button type="button" id="prev">前へ</button> <span id="place"></span> <button type="button" id="next">次へ</button></p>
+      <p><button type="button" id="save">この内容をCSVで保存</button></p>
+      <p class="note">CSVの値は元のままですが、<strong>Excelで直接開くと、先頭の0が消える、長い番号が丸められる、日付や数式に変わることがあります。</strong>Excelの「データ」→「テキストまたはCSVから」で、列を「テキスト」にして読み込んでください。</p>
+    </section>
+    <p class="hint">同梱ソフトの<a href="vendor/licenses/README.txt">ライセンス</a></p>
+  </main>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
