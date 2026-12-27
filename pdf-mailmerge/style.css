@@ -1,0 +1,33 @@
+:root { --fg: #1b1f24; --muted: #5b6470; --border: #d5dae1; --accent: #0b57d0; --bad: #b3261e; --warn: #8a5a00; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px 24px 60px; color: var(--fg); background: #f6f7f9; font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", sans-serif; line-height: 1.6; }
+header p { margin: 0; }
+h1 { margin: 4px 0; font-size: 1.4rem; }
+h2 { margin: 0 0 8px; font-size: 1.1rem; }
+section { margin: 16px 0; padding: 16px 20px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+[hidden] { display: none !important; }
+.note { max-width: 70em; }
+.hint, .note { color: var(--muted); font-size: .9rem; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 8px 0; }
+button { padding: 6px 12px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; }
+button.main { color: #fff; background: var(--accent); border-color: var(--accent); }
+button.danger { color: #fff; background: var(--bad); border-color: var(--bad); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+input, select { font: inherit; }
+#status { position: sticky; top: 0; z-index: 5; margin: 12px 0; padding: 8px 12px; background: #e8f0fe; border-radius: 6px; white-space: pre-wrap; }
+#status.error { background: #fce8e6; color: var(--bad); }
+.error { color: var(--bad); }
+.warn { color: var(--warn); }
+#designer { height: 82vh; min-height: 560px; border: 1px solid var(--border); overflow: hidden; }
+table { border-collapse: collapse; font-size: .9rem; }
+th, td { padding: 4px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+thead th { position: sticky; top: 0; background: #eef1f5; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.scroll { max-height: 80vh; overflow: auto; }
+#rows tbody tr { cursor: pointer; }
+#rows tbody tr.now { background: #e8f0fe; }
+#rows td:nth-child(3) { white-space: nowrap; }
+#pages canvas { display: block; width: 100%; margin-bottom: 8px; border: 1px solid var(--border); }
+#values { white-space: pre-wrap; }
+#values dt { font-weight: bold; }
+@media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }

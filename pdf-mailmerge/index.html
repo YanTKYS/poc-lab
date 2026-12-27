@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; connect-src 'self' data:; font-src blob: data:; form-action 'none'; base-uri 'none'">
+  <title>PDF様式への差し込み PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <header>
+    <p><a href="../">PoC Lab</a></p>
+    <h1>PDF様式への差し込み（CSVから一括作成）</h1>
+    <p class="note"><strong>検証用の試作です。架空のデータで試してください。</strong>ファイルはこの端末の中だけで処理し、送信も自動保存もしません。元のPDFは変更しません。できたPDFは、発送や交付の前に必ず人が確認してください。</p>
+  </header>
+  <noscript>JavaScript を有効にしてください。</noscript>
+  <p id="status" role="status" aria-live="polite">準備しています…</p>
+
+  <section>
+    <h2>1. ファイルを選ぶ</h2>
+    <div class="bar">
+      <button type="button" id="sample" disabled>架空の見本で試す</button>
+      <label>様式のPDF <input type="file" id="form" accept="application/pdf,.pdf" disabled></label>
+      <label>データ（CSV・TSV） <input type="file" id="csv" accept=".csv,.tsv,.txt,text/csv" disabled></label>
+      <label>文字コード <select id="encoding"><option value="">自動</option><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS（CP932）</option><option value="utf-16le">UTF-16</option></select></label>
+    </div>
+    <p class="hint">値はすべて文字のまま扱います。CSVを一度Excelで開いて保存すると、先頭の0が消えることがあります。</p>
+    <ul id="file-info"></ul>
+  </section>
+
+  <section id="place" hidden>
+    <h2>2. 差し込む場所を決める</h2>
+    <p class="hint">列のボタンを押すと、表示中のページに枠ができます。枠をドラッグして動かし、右の欄で文字の大きさなどを変えます。枠の中の文字は列の名前で、実際の値は「3. 確かめる」で見ます。</p>
+    <div class="bar" id="columns" role="group" aria-label="枠を追加する列"></div>
+    <div id="designer"></div>
+    <details id="fields-box" open><summary>枠と列の対応 <span id="field-count"></span></summary><table id="fields"><thead><tr><th>ページ</th><th>枠の名前</th><th>差し込む列</th><th></th></tr></thead><tbody></tbody></table></details>
+    <ul id="field-problems" class="error"></ul>
+    <p id="unused" class="hint"></p>
+    <div class="bar">
+      <button type="button" id="save-template">配置を保存（JSON）</button>
+      <label>保存した配置を読み込む <input type="file" id="template" accept="application/json,.json"></label>
+    </div>
+    <p class="hint">配置ファイルに、CSVの値と様式PDFの中身は入りません（列の名前と様式のファイル名は入ります）。</p>
+  </section>
+
+  <section id="check" hidden>
+    <h2>3. 確かめる</h2>
+    <div class="bar">
+      <label>個別PDFのファイル名 <input type="text" id="pattern" size="30"></label>
+      <span class="hint"><code>{列名}</code> と <code>{番号}</code> が使えます。拡張子 .pdf は自動で付きます。</span>
+    </div>
+    <p id="pattern-problem" class="error"></p>
+    <p><button type="button" id="run-check" class="main">全件を点検する</button> <strong id="summary"></strong></p>
+    <div class="pair" id="result" hidden>
+      <div>
+        <label class="hint"><input type="checkbox" id="only"> エラー・注意・空欄のある行だけ表示</label>
+        <div class="scroll"><table id="rows"><thead><tr><th>データ</th><th>CSVの行</th><th>状態</th><th>内容</th><th>個別PDFのファイル名</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div>
+        <div class="bar"><button type="button" id="prev">前へ</button> <span id="which"></span> <button type="button" id="next">次へ</button></div>
+        <div id="pages"></div>
+        <details><summary>このデータの値</summary><dl id="values"></dl></details>
+      </div>
+    </div>
+  </section>
+
+  <section id="output" hidden>
+    <h2>4. 出力する</h2>
+    <p id="plan-merged"></p>
+    <p id="plan-zip"></p>
+    <p id="skip-box" hidden><label><input type="checkbox" id="skip"> <span id="skip-text"></span></label></p>
+    <div class="bar">
+      <button type="button" id="merged" class="main">1つのPDFにまとめて出力</button>
+      <button type="button" id="zip" class="main">1件ずつのPDFを出力（ZIP）</button>
+      <button type="button" id="stop" class="danger" hidden>中止</button>
+      <progress id="bar" max="1" value="0" hidden aria-label="進み具合"></progress>
+    </div>
+    <p id="done"></p>
+    <p id="table-box" hidden><button type="button" id="save-table">対応表を保存（CSV）</button> <span class="hint">CSVのどの行が、どのページになったかの一覧です。</span></p>
+  </section>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>

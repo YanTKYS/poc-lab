@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { DIR as MODELS, fetchModels } from '../offline-ocr/tools/models.mjs';
+import { buildMailmerge } from '../pdf-mailmerge/tools/build.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const dist = path.join(root, 'dist');
@@ -154,5 +155,9 @@ for (const d of ['cmaps', 'standard_fonts']) {
   await mkdir(path.join(ocVendor, 'pdfjs', d), { recursive: true });
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(ocVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
+
+// pdf-mailmerge: 画面・処理・架空の見本と、pdfme（esbuild でまとめる）・書体・PDF.js・fflate を配置する。検証用の道具は公開しない。
+for (const n of ['@pdfme/common', '@pdfme/generator', '@pdfme/pdf-lib', '@pdfme/schemas', '@pdfme/ui', '@expo-google-fonts/biz-udgothic', '@expo-google-fonts/biz-udmincho', 'esbuild']) versions[n] = await installedVersion(n);
+await buildMailmerge({ root, dist, modules });
 
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);
