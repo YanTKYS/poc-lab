@@ -156,7 +156,6 @@ for (const d of ['cmaps', 'standard_fonts']) {
 }
 
 // publish-check: 画面・処理・架空の見本と、fflate・exifr・PDF.js を配置する。検証用の道具と試験データは公開しない。
-// fflate は、壊れたZIPで固まる不具合が直った 0.8.4 を、他のPoCの版を変えずに別名で入れている。
 const pc = path.join(root, 'publish-check');
 const pcVendor = path.join(dist, 'publish-check', 'vendor');
 await mkdir(path.join(pcVendor, 'pdfjs', 'cmaps'), { recursive: true });
@@ -164,8 +163,8 @@ for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(p
 await installedVersion('exifr');
 await cp(path.join(modules, 'exifr/dist/full.esm.js'), path.join(pcVendor, 'exifr.js'));
 await cp(path.join(modules, 'exifr/LICENSE'), path.join(pcVendor, 'LICENSE-exifr.txt'));
-await cp(path.join(modules, 'fflate-0.8.4/esm/browser.js'), path.join(pcVendor, 'fflate.js'));
-await cp(path.join(modules, 'fflate-0.8.4/LICENSE'), path.join(pcVendor, 'LICENSE-fflate.txt'));
+await cp(path.join(modules, 'fflate/esm/browser.js'), path.join(pcVendor, 'fflate.js'));
+await cp(path.join(modules, 'fflate/LICENSE'), path.join(pcVendor, 'LICENSE-fflate.txt'));
 await cp(path.join(pdfjs, 'LICENSE'), path.join(pcVendor, 'LICENSE-pdfjs.txt'));
 for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build', `${f}.min.mjs`), path.join(pcVendor, 'pdfjs', `${f}.min.js`));
 for (const f of await readdir(path.join(pdfjs, 'cmaps'))) await cp(path.join(pdfjs, 'cmaps', f), path.join(pcVendor, 'pdfjs', 'cmaps', f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
