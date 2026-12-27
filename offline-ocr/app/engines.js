@@ -10,36 +10,39 @@ let worker = null;
 let tess = null; // { lang, promise, instance }
 let fail = null;
 let count = 0;
-let stops = 0; // 中止した回数。読み込み中に中止されたことを知るため
+let stops = 0; // 中止した回数
+/** この時点より後に中止されたら、例外を投げる関数を返す。待つ処理の後で毎回呼び、古い処理が続くのを防ぐ */
+const guard = () => { const at = stops; return () => { if (at !== stops) throw Object.assign(new Error('中止しました'), { stopped: true }); }; };
 
 function call(message, transfer, onStep) {
   return new Promise((resolve, reject) => {
-    worker ??= new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    const mine = (worker ??= new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
+    const drop = () => { mine.terminate(); if (worker === mine) worker = null; };
     const id = (count += 1);
     fail = reject;
-    worker.onmessage = ({ data }) => {
+    mine.onmessage = ({ data }) => {
       if (data.id !== id) return;
       // 失敗した後の実行環境は使い回さない。次のページは新しく始める
-      if (data.error) { worker?.terminate(); worker = null; reject(new Error(data.error)); } else if (data.result) resolve(data.result); else onStep(data.step, data.rate);
+      if (data.error) { drop(); reject(new Error(data.error)); } else if (data.result) resolve(data.result); else onStep(data.step, data.rate);
     };
-    worker.onerror = (e) => { e.preventDefault(); worker = null; reject(new Error('読み取りの処理が異常終了しました（メモリー不足の可能性があります）')); };
-    worker.postMessage({ ...message, id }, transfer);
+    mine.onerror = (e) => { e.preventDefault(); drop(); reject(new Error('読み取りの処理が異常終了しました（メモリー不足の可能性があります）')); };
+    mine.postMessage({ ...message, id }, transfer);
   });
 }
-async function tesseract(lang, onStep) {
+async function tesseract(lang, onStep, check) {
   if (tess?.lang === lang) return tess;
-  await tess?.instance?.terminate();
+  tess?.instance.terminate();
   tess = null;
   onStep('Tesseract を読み込んでいます', 0);
   const lib = await import('../vendor/tesseract/tesseract.min.js');
+  check();
   const { createWorker } = lib.default ?? lib;
   const state = { lang, step: null };
-  const before = stops;
   // 言語データを読めるか、先に確かめる。ライブラリは、読めないときに失敗を返さず待ち続けるため（エラー通知も下で受け取る）
   const r = await fetch(`${vendor}tesseract/lang/${lang}.traineddata.gz`);
   if (!r.ok) throw new Error(`${lang} の言語データを読み込めません（HTTP ${r.status}）`);
   await r.arrayBuffer();
-  if (before !== stops) throw new Error('中止しました');
+  check();
   // 読み込み元はすべて同梱物にする。cacheMethod: 'none' で、ブラウザへの保存（IndexedDB）をしない
   const broken = new Promise((_, reject) => { state.fail = reject; });
   broken.catch(() => {});
@@ -47,13 +50,14 @@ async function tesseract(lang, onStep) {
     workerPath: `${vendor}tesseract/worker.min.js`, corePath: `${vendor}tesseract/core`, langPath: `${vendor}tesseract/lang`, workerBlobURL: false, cacheMethod: 'none', gzip: true,
     logger: (m) => { if (m.status === 'recognizing text') state.step?.('文字を読んでいます', m.progress); }, errorHandler: (e) => state.fail(new Error(String(e?.message ?? e))),
   })]);
-  if (before !== stops) { state.instance.terminate(); throw new Error('中止しました'); }
+  try { check(); } catch (e) { state.instance.terminate(); throw e; }
   tess = state;
   return state;
 }
 /** 1ページを読み取る。{ text, skew, notes: [...], doubtful } を返す。文字がなければ text は空。 */
 export async function recognize(bitmap, method, onStep = () => {}) {
   const m = METHODS[method];
+  const check = guard();
   if (m.engine) {
     const r = await call({ bitmap, engine: m.engine, level: m.level }, [bitmap], onStep);
     const notes = [];
@@ -73,14 +77,14 @@ export async function recognize(bitmap, method, onStep = () => {}) {
   for (let i = 0; i < px.length; i++) px[i] = 0xff000000 | (p.image.data[i] * 0x010101);
   g.putImageData(d, 0, 0);
   const stopped = new Promise((_, reject) => { fail = reject; });
-  const before = stops;
   const work = (async () => {
     // 画像の変換を先に済ませ、中止されていないかを確かめてから渡す。変換中に中止されると、終了したワーカーへ送ってしまうため
     const blob = await new Promise((resolve) => { c.toBlob(resolve); });
     if (!blob) throw new Error('画像を変換できません（メモリー不足の可能性があります）');
     const image = new Uint8Array(await blob.arrayBuffer());
-    if (before !== stops) throw new Error('中止しました');
-    const t = await tesseract(m.tess, onStep);
+    check();
+    const t = await tesseract(m.tess, onStep, check);
+    check();
     t.step = onStep;
     t.fail = fail;
     await t.instance.setParameters({ tessedit_pageseg_mode: m.psm, preserve_interword_spaces: '1', user_defined_dpi: '200' });
@@ -88,14 +92,15 @@ export async function recognize(bitmap, method, onStep = () => {}) {
     const text = data.text.replace(/\n{3,}/g, '\n\n').trim();
     return { text, skew: p.skew, doubtful: Boolean(text) && data.confidence < 50, notes: text && data.confidence < 75 ? [`全体の自信が低めです（${Math.round(data.confidence)}／100）`] : [] };
   })();
-  work.catch(() => {});
+  // 失敗した後の Tesseract も使い回さない。中止されたときは、次の処理のものかもしれないので触らない
+  work.catch((e) => { if (!e?.stopped) { tess?.instance.terminate(); tess = null; } });
   return Promise.race([work, stopped]).finally(() => { c.width = 0; c.height = 0; }); // 使い終えた画像をすぐ手放す
 }
 export function stop() {
   stops += 1;
   worker?.terminate();
   worker = null;
-  tess?.instance?.terminate();
+  tess?.instance.terminate();
   tess = null;
   fail?.(Object.assign(new Error('中止しました'), { stopped: true }));
   fail = null;

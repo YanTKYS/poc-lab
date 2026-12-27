@@ -224,6 +224,28 @@ test('Tesseract の読み込み中に中止しても、ワーカーを残さず�
   await expect(page.locator('#tabs button')).toHaveText('1：読み取り済み');
 });
 
+test('中止してすぐ再実行しても、古い処理が新しい処理に割り込まない', async ({ page, context }) => {
+  let hold = () => {};
+  const held = new Promise((r) => { hold = r; });
+  let asked = false;
+  await context.route('**/vendor/tesseract/tesseract.min.js', async (r) => { asked = true; await held; await r.continue(); });
+  await open(page, 'vertical-200dpi.jpg');
+  await page.selectOption('#method', 'vert');
+  await page.click('#start');
+  await expect.poll(() => asked, { timeout: 60_000 }).toBe(true);
+  for (let i = 0; i < 2; i++) { // Tesseract の部品を待っている間に、中止と再実行を繰り返す
+    await page.click('#stop');
+    await page.click('#start');
+    await expect(page.locator('#status')).toContainText('Tesseract を読み込んでいます', { timeout: 60_000 });
+  }
+  hold();
+  await finish(page);
+  await expect(page.locator('#tabs button')).toHaveText('1：読み取り済み');
+  expect((await result(page, 'vertical')).cer).toBeLessThan(0.03);
+  await page.waitForTimeout(1500); // 古い処理が残っていれば、この間にワーカーを作る
+  expect(page.workers().length).toBe(2); // 前処理用と Tesseract 用の1つずつ
+});
+
 test('Tesseract に画像を渡す準備の途中で中止しても、裏でエラーを出さず、やり直せる', async ({ page }) => {
   await open(page, 'vertical-200dpi.jpg');
   await page.selectOption('#method', 'vert');

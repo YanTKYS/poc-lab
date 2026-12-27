@@ -2,8 +2,11 @@
 
 PP-OCRv6 small（文字の位置・文字の読み取りのモデル、文字の一覧）
   著作権：PaddleOCR の権利者（Baidu ほか）。Apache License 2.0。
+  公式の配布元：https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx
+                https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx
   RapidOCR 3.10.1 の配布物から取得（pp-LICENSE.txt、pp-MODEL_LICENSES.txt）。
-  変更：ファイル名と、文字の一覧を別ファイルにしたこと。
+  変更：Converted from an official PaddleOCR model to ONNX and packaged for use with RapidOCR.
+        このPoCでは、ファイル名を変え、モデルの付属情報にある文字の一覧を別ファイル（pp-dict.txt）にした。
 
 ONNX Runtime Web 1.31.1
   Copyright (c) Microsoft Corporation. MIT License（onnxruntime-LICENSE.txt、onnxruntime-ThirdPartyNotices.txt）。
