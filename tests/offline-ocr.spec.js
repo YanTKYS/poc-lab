@@ -224,6 +224,26 @@ test('Tesseract の読み込み中に中止しても、ワーカーを残さず�
   await expect(page.locator('#tabs button')).toHaveText('1：読み取り済み');
 });
 
+test('Tesseract に画像を渡す準備の途中で中止しても、裏でエラーを出さず、やり直せる', async ({ page }) => {
+  await open(page, 'vertical-200dpi.jpg');
+  await page.selectOption('#method', 'vert');
+  await page.evaluate(() => { // 最初の1回だけ、画像の変換を止めておく
+    const real = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function toBlob(done, ...rest) {
+      HTMLCanvasElement.prototype.toBlob = real;
+      real.call(this, (blob) => { window.release = () => done(blob); }, ...rest);
+    };
+  });
+  await page.click('#start');
+  await page.waitForFunction(() => window.release, null, { timeout: 60_000 });
+  await page.click('#stop');
+  await page.evaluate(() => window.release());
+  await expect(page.locator('#tabs button')).toHaveText('1：中止');
+  await page.click('#start');
+  await finish(page);
+  await expect(page.locator('#tabs button')).toHaveText('1：読み取り済み');
+});
+
 test('読めないファイルは理由を示す', async ({ page }) => {
   for (const [name, bytes, text] of [['a.txt', 'これは文書ではありません', 'PNG・JPEG・PDF のどれでもありません'], ['a.pdf', '%PDF-1.7\n壊れています', 'PDFを開けません'], ['a.png', '\x89PNG\r\n\x1a\nxx', '画像を開けません']]) {
     await page.setInputFiles('#file', { name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes, name.endsWith('png') ? 'latin1' : 'utf8') });

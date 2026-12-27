@@ -73,12 +73,18 @@ export async function recognize(bitmap, method, onStep = () => {}) {
   for (let i = 0; i < px.length; i++) px[i] = 0xff000000 | (p.image.data[i] * 0x010101);
   g.putImageData(d, 0, 0);
   const stopped = new Promise((_, reject) => { fail = reject; });
+  const before = stops;
   const work = (async () => {
+    // 画像の変換を先に済ませ、中止されていないかを確かめてから渡す。変換中に中止されると、終了したワーカーへ送ってしまうため
+    const blob = await new Promise((resolve) => { c.toBlob(resolve); });
+    if (!blob) throw new Error('画像を変換できません（メモリー不足の可能性があります）');
+    const image = new Uint8Array(await blob.arrayBuffer());
+    if (before !== stops) throw new Error('中止しました');
     const t = await tesseract(m.tess, onStep);
     t.step = onStep;
     t.fail = fail;
     await t.instance.setParameters({ tessedit_pageseg_mode: m.psm, preserve_interword_spaces: '1', user_defined_dpi: '200' });
-    const { data } = await t.instance.recognize(c, {}, { text: true });
+    const { data } = await t.instance.recognize(image, {}, { text: true });
     const text = data.text.replace(/\n{3,}/g, '\n\n').trim();
     return { text, skew: p.skew, doubtful: Boolean(text) && data.confidence < 50, notes: text && data.confidence < 75 ? [`全体の自信が低めです（${Math.round(data.confidence)}／100）`] : [] };
   })();
