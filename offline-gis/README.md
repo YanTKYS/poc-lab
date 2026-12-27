@@ -179,4 +179,4 @@ node offline-gis/tools/measure.mjs judge           # 速さの測定
 ```
 
 - 架空の町・見本・正解データの作り方は [`tools/make-data.py`](tools/make-data.py)、ライブラリの比較と背景地図の測定は [`tools/measure.mjs`](tools/measure.mjs) の冒頭にあります。
-- ライセンスの一覧は [`licenses/README.txt`](licenses/README.txt) です。全文はビルド時に `vendor/licenses/` へ入ります。PMTiles は npm のパッケージに全文がなく、著作権の表示は公式の原本と照合していません。
+- ライセンスの一覧は [`licenses/README.txt`](licenses/README.txt) です。全文はビルド時に `vendor/licenses/` へ入ります。PMTiles は npm のパッケージに全文がないため、用意したものを入れています。公式の原本（main）とはレビューで一致を確認しました。4.5.0 のタグのものとは照合していません。
