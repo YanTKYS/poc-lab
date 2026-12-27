@@ -155,4 +155,16 @@ for (const d of ['cmaps', 'standard_fonts']) {
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(ocVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
 
+// shift-assign: 画面・処理と、最適化計算の HiGHS（WASM）を配置する。検証用の道具は公開しない。
+// 拡張子は IIS が既定で配信するものに変える（.mjs → .js、.wasm → .bin）。
+const sa = path.join(root, 'shift-assign');
+const saVendor = path.join(dist, 'shift-assign', 'vendor');
+await mkdir(saVendor, { recursive: true });
+versions.highs = await installedVersion('highs');
+for (const f of ['index.html', 'style.css', 'app', 'src']) await cp(path.join(sa, f), path.join(dist, 'shift-assign', f), { recursive: true });
+await cp(path.join(modules, 'highs/build/highs.mjs'), path.join(saVendor, 'highs.js'));
+await cp(path.join(modules, 'highs/build/highs.wasm'), path.join(saVendor, 'highs.bin'));
+await cp(path.join(sa, 'licenses'), path.join(saVendor, 'licenses'), { recursive: true });
+await cp(path.join(modules, 'highs/LICENSE'), path.join(saVendor, 'licenses', 'highs-LICENSE.txt'));
+
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

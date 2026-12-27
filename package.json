@@ -14,6 +14,7 @@
     "@tesseract.js-data/jpn": "1.0.0",
     "@tesseract.js-data/jpn_vert": "1.0.0",
     "fflate": "0.8.3",
+    "highs": "1.16.1",
     "mermaid": "12.1.0",
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "4.10.38",

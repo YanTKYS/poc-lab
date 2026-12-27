@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>当番・シフトの割当案 PoC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <main>
+    <div class="screen">
+      <p><a href="../">PoC Lab</a></p>
+      <h1>当番・シフトの割当案</h1>
+      <p class="note"><strong>検証用の試作です。架空の氏名・日程だけを使ってください。</strong>守る条件と希望から、割当の案を1つ作ります。勤務規程や労務の判断はしません。決めるのは担当者です。入力はこの端末の中だけで処理し、送信も保存もしません（閉じると消えます）。</p>
+      <noscript>JavaScript を有効にしてください。</noscript>
+      <p class="bar">
+        <label>見本 <select id="sample"></select></label>
+        <button type="button" id="open-sample">見本を開く</button>
+        <button type="button" id="clear">空にして始める</button>
+      </p>
+    </div>
+
+    <fieldset id="inputs" class="screen">
+      <section>
+        <h2>1. 日程と必要人数</h2>
+        <details id="maker">
+          <summary>日程をまとめて作る</summary>
+          <p class="bar">
+            <label>開始日 <input type="date" id="from"></label>
+            <label>終了日 <input type="date" id="to"></label>
+            <span id="weekdays" class="bar" role="group" aria-label="対象の曜日"></span>
+          </p>
+          <table class="plain"><thead><tr><th>枠の名前</th><th>必要人数</th><th>うち経験者</th></tr></thead><tbody id="frame-rows"></tbody></table>
+          <p class="bar"><button type="button" id="add-frame">枠を足す</button> <button type="button" id="make-days">この内容で日程を作り直す</button></p>
+          <p class="hint">日によって違う人数は、作ったあとに下の表で直します。0か空欄の枠は使いません。</p>
+        </details>
+        <div class="scroll tall" id="slots"></div>
+      </section>
+
+      <section>
+        <h2>2. 職員と、入れない日・避けたい日</h2>
+        <p class="bar">
+          <span>押して付ける印：</span>
+          <label><input type="radio" name="mark" value="x" checked> × 対応不可（必ず守る）</label>
+          <label><input type="radio" name="mark" value="w"> △ できれば避けたい（希望）</label>
+          <label><input type="radio" name="mark" value=""> 消す</label>
+          <label>対象 <select id="mark-frame"></select></label>
+        </p>
+        <div class="scroll tall" id="staff"></div>
+        <p class="bar">
+          <label>職員を足す（1行に1人） <textarea id="names" rows="3"></textarea></label> <button type="button" id="add-staff">足す</button>
+          <label>全員の担当上限を <input type="number" id="all-max" min="0" max="999"> 回に</label> <button type="button" id="set-max">そろえる</button>
+        </p>
+        <p class="hint" id="load"></p>
+      </section>
+
+      <section>
+        <h2>3. 決まり</h2>
+        <ul class="rules">
+          <li><strong>必ず守る：</strong>必要人数ちょうど、経験者の人数、対応不可、担当上限、1人1日1枠、担当と担当の間を <input type="number" id="gap" min="0" max="30" value="0"> 日以上あける（0は制限なし）</li>
+          <li><strong>できるだけ：</strong>「できれば避けたい」に当てない、担当回数をそろえる。
+            優先は <label><input type="radio" name="priority" value="wish" checked> 希望</label> <label><input type="radio" name="priority" value="even"> 回数の均等</label></li>
+        </ul>
+        <p class="hint">必ず守る条件は、自動で緩めません。守れないときは「割り当てられない」と表示します。</p>
+      </section>
+
+      <details id="csv">
+        <summary>CSV・Excelの表で入力する</summary>
+        <p class="hint">Excelの表をコピーして貼り付けるか、CSVを選びます。職員の表（氏名・経験者・担当上限・日付…）と、必要人数の表（日付・枠・必要人数・経験者）は、見出しで見分けます。書き出したCSVが、そのままひな形になります。</p>
+        <p><textarea id="paste" rows="4" aria-label="表の貼り付け"></textarea></p>
+        <p class="bar"><button type="button" id="read-paste">貼り付けた表を読み込む</button> <label>CSV <input type="file" id="file" accept=".csv,.txt,text/csv" multiple></label></p>
+        <p class="bar"><button type="button" id="save-staff">職員の表をCSVで保存</button> <button type="button" id="save-slots">必要人数の表をCSVで保存</button></p>
+      </details>
+    </fieldset>
+
+    <section class="screen" id="run">
+      <h2>4. 割当案を作る</h2>
+      <ul id="errors" class="error"></ul>
+      <p id="unused" class="warn"></p>
+      <p class="bar">
+        <button type="button" id="solve" class="primary">割当案を作る</button>
+        <button type="button" id="stop" hidden>中止</button>
+        <label>計算時間の上限 <select id="limit"><option value="5">5秒</option><option value="10" selected>10秒</option><option value="30">30秒</option><option value="60">60秒</option></select></label>
+      </p>
+      <p id="status" role="status" aria-live="polite"></p>
+      <div id="why" hidden></div>
+    </section>
+
+    <section id="result" hidden>
+      <h2>割当案（確定前）</h2>
+      <p id="state"></p>
+      <dl id="summary"></dl>
+      <div id="problems"></div>
+      <p class="bar screen">
+        <button type="button" id="save-assign">割当表をCSVで保存</button>
+        <button type="button" id="save-count">担当回数をCSVで保存</button>
+        <button type="button" id="print">印刷</button>
+        <button type="button" id="undo">手直しをやめて、作った時の案に戻す</button>
+      </p>
+      <p class="hint screen">枠を押すと、担当者を入れ替えられます。直すたびに、すべての条件を検査し直します。</p>
+      <p class="hint">（経）経験者　× 対応不可　△ できれば避けたい。回数の差は、上限・対応不可・経験者の必要数のために0にならないことがあります。</p>
+      <div class="scroll" id="by-slot"></div>
+      <h3 class="page">職員ごと</h3>
+      <div class="scroll" id="by-staff"></div>
+    </section>
+
+    <p class="hint screen">計算部品：<a href="vendor/licenses/highs-LICENSE.txt">HiGHS（MIT）</a>。含まれるほかの部品の<a href="vendor/licenses/NOTICE.txt">通知</a></p>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <h2 id="editor-title"></h2>
+    <p id="editor-state" role="status"></p>
+    <ul id="editor-list"></ul>
+    <p><button type="button" id="editor-close" class="primary">閉じる</button></p>
+  </dialog>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
