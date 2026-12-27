@@ -34,6 +34,13 @@ jobs:
           npx playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
+      # offline-ocr のモデル（PyPI から取得）。取得元の一時的な障害で全PoCのビルドが止まるのを減らす。
+      # 中身はビルドのたびに SHA-256 で照合する
+      - uses: actions/cache@v6
+        with:
+          path: offline-ocr/.models
+          key: ocr-models-${{ hashFiles('offline-ocr/tools/models.mjs') }}
+
       - run: npm run build
 
       - run: npm test

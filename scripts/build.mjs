@@ -3,6 +3,7 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { DIR as MODELS, fetchModels } from '../offline-ocr/tools/models.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const dist = path.join(root, 'dist');
@@ -125,6 +126,33 @@ for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build',
 for (const d of ['cmaps', 'standard_fonts']) {
   await mkdir(path.join(qwDist, 'vendor', 'pdfjs', d), { recursive: true });
   for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(qwDist, 'vendor', 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
+}
+
+// offline-ocr: 画面・処理と、OCRの実行環境・モデルを配置する。試験データと道具は公開しない。
+// モデルは版とSHA-256を固定して取得する（offline-ocr/tools/models.mjs）。NDLOCR-Lite は OCR_NDL=1 のときだけ入れる。
+const oc = path.join(root, 'offline-ocr');
+const ocVendor = path.join(dist, 'offline-ocr', 'vendor');
+const ndl = process.env.OCR_NDL === '1';
+await fetchModels({ ndl });
+for (const d of ['ort', 'models', 'licenses', 'tesseract/core', 'tesseract/lang', 'pdfjs']) await mkdir(path.join(ocVendor, d), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src']) await cp(path.join(oc, f), path.join(dist, 'offline-ocr', f), { recursive: true, filter: (src) => !src.endsWith('score.js') });
+await writeFile(path.join(ocVendor, 'engines.js'), `window.OCR_ENGINES = ${JSON.stringify({ ndl })};\n`);
+for (const n of ['tesseract.js', '@tesseract.js-data/jpn', '@tesseract.js-data/jpn_vert', 'onnxruntime-web']) versions[n] = await installedVersion(n);
+for (const [from, to] of [['ort.wasm.min.mjs', 'ort.min.js'], ['ort-wasm-simd-threaded.mjs', 'ort-wasm.js'], ['ort-wasm-simd-threaded.wasm', 'ort-wasm.bin']]) await cp(path.join(modules, 'onnxruntime-web/dist', from), path.join(ocVendor, 'ort', to));
+for (const f of ['pp-det.bin', 'pp-rec.bin', 'pp-dict.txt', ...(ndl ? ['ndl-det.bin', 'ndl-r30.bin', 'ndl-r50.bin', 'ndl-r100.bin', 'ndl-dict.txt'] : [])]) await cp(path.join(MODELS, f), path.join(ocVendor, 'models', f));
+for (const f of ['pp-LICENSE.txt', 'pp-MODEL_LICENSES.txt', ...(ndl ? ['ndl-LICENCE.txt'] : [])]) await cp(path.join(MODELS, f), path.join(ocVendor, 'licenses', f));
+await cp(path.join(modules, 'tesseract.js/dist/tesseract.esm.min.js'), path.join(ocVendor, 'tesseract', 'tesseract.min.js'));
+await cp(path.join(modules, 'tesseract.js/dist/worker.min.js'), path.join(ocVendor, 'tesseract', 'worker.min.js'));
+for (const f of ['', '-simd', '-relaxedsimd']) await cp(path.join(modules, `tesseract.js-core/tesseract-core${f}-lstm.wasm.js`), path.join(ocVendor, 'tesseract/core', `tesseract-core${f}-lstm.wasm.js`));
+for (const l of ['jpn', 'jpn_vert']) await cp(path.join(modules, `@tesseract.js-data/${l}/4.0.0_best_int/${l}.traineddata.gz`), path.join(ocVendor, 'tesseract/lang', `${l}.traineddata.gz`));
+await cp(path.join(oc, 'licenses'), path.join(ocVendor, 'licenses'), { recursive: true });
+await cp(path.join(modules, 'tesseract.js/LICENSE.md'), path.join(ocVendor, 'licenses', 'tesseract.js-LICENSE.txt'));
+await cp(path.join(modules, 'tesseract.js-core/LICENSE'), path.join(ocVendor, 'licenses', 'tesseract.js-core-LICENSE.txt'));
+await cp(path.join(pdfjs, 'LICENSE'), path.join(ocVendor, 'licenses', 'pdfjs-LICENSE.txt'));
+for (const f of ['pdf', 'pdf.worker']) await cp(path.join(pdfjs, 'legacy/build', `${f}.min.mjs`), path.join(ocVendor, 'pdfjs', `${f}.min.js`));
+for (const d of ['cmaps', 'standard_fonts']) {
+  await mkdir(path.join(ocVendor, 'pdfjs', d), { recursive: true });
+  for (const f of await readdir(path.join(pdfjs, d))) await cp(path.join(pdfjs, d, f), path.join(ocVendor, 'pdfjs', d, f.startsWith('LICENSE') ? `${f}.txt` : `${f}.bin`));
 }
 
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

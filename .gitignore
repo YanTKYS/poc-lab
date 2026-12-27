@@ -2,3 +2,10 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+offline-ocr/.models/
+# 試験画像は make-testdata.mjs で作り直せる。自動テストで使う分だけをコミットする
+offline-ocr/test-data/*.jpg
+offline-ocr/test-data/*.png
+!offline-ocr/test-data/notice-150dpi.jpg
+!offline-ocr/test-data/numbers-200dpi.jpg
+!offline-ocr/test-data/vertical-200dpi.jpg
