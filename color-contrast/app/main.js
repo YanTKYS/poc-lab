@@ -1,7 +1,7 @@
 // 画面：画像の読み込み、5つの見え方の表示（位置と倍率は共通）、色を取る2点、コントラスト比。
 // 元の大きさで持つのは読み込んだ画像1枚だけ。見え方の変換は、画面に見えている範囲の画素にだけ行う。
 import { contrast, parseHex, ratioText, simulate, simulateColor, toHex, VIEWS } from '../src/color.js';
-import { ImageError, inspect } from '../src/image-info.js';
+import { checkSize, ImageError, inspect } from '../src/image-info.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
@@ -26,6 +26,28 @@ function clear() {
   document.querySelector('[name="next"][value="a"]').checked = true;
 }
 
+let decoding = Promise.resolve(); // 直前の展開。終わるまで次を始めない
+/**
+ * 画像を1枚ずつ展開する。大きな画像を続けて選んでも、展開中の画像がメモリに重ならない。
+ * 待っている間に別の画像が選ばれたら、展開せずに（展開中だったら、すぐ解放して）null を返す。
+ */
+function decode(source, type, mine) {
+  const turn = decoding.then(async () => {
+    if (mine !== job) return null;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(source.slice(0, source.size, type)); // 種類は中身から決めたものを渡す
+    } catch {
+      throw new ImageError('画像を開けません。ファイルが壊れているか、このブラウザが対応していない形式です。');
+    }
+    if (mine !== job) { bitmap.close(); return null; }
+    try { checkSize(bitmap.width, bitmap.height); } catch (e) { bitmap.close(); throw e; }
+    return bitmap;
+  });
+  decoding = turn.catch(() => {});
+  return turn;
+}
+
 async function open(blob, name) {
   const mine = ++job;
   clear(); // 前の画像と、そこから取った色は先に消す。失敗しても前の結果が残らない
@@ -36,13 +58,8 @@ async function open(blob, name) {
     const source = await blob;
     const info = await inspect(source);
     if (mine !== job) return;
-    let bitmap;
-    try {
-      // 種類は中身から決めたものを渡す
-      bitmap = await createImageBitmap(source.slice(0, source.size, info.type));
-    } catch {
-      throw new ImageError('画像を開けません。ファイルが壊れているか、このブラウザが対応していない形式です。');
-    }
+    const bitmap = await decode(source, info.type, mine);
+    if (!bitmap) return;
     if (mine !== job) { bitmap.close(); return; }
     image = { bitmap, name, width: bitmap.width, height: bitmap.height };
     view.fit = true;
@@ -291,7 +308,7 @@ function update(typing) {
   const r = ok ? contrast(a, b) : 0;
   $('ratio').replaceChildren(...(ok ? ['コントラスト比 ', el('b', { textContent: `${ratioText(r)} : 1` })] : ['色の指定を直すと、コントラスト比を表示します。']));
   $('levels').tBodies[0].replaceChildren(...LEVELS.map(([name, min]) => el('tr', {}, el('th', { scope: 'row', textContent: name }), el('td', { textContent: `${min}以上` }), el('td', { textContent: !ok ? '—' : r >= min ? '目安以上' : '目安に届かない' }))));
-  $('preview').hidden = !ok;
+  $('preview').hidden = $('looks').hidden = !ok; // 入力が誤りの間は、前の色の見本を残さない
   if (ok) {
     $('preview').style.color = toHex(a);
     $('preview').style.background = toHex(b);

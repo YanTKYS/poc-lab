@@ -163,6 +163,51 @@ test('読み込みの失敗や、途中での選び直しで、前の画像の�
   await expect(page.locator('#status')).toContainText('後から選んだ.png（300×200画素）');
 });
 
+test('大きな画像を続けて選んでも1枚ずつ展開し、最後に選んだ画像だけを開く', async ({ app: page }) => {
+  // 展開が終わる時期をテストから決められるようにし、始めた数と、解放し忘れを数える
+  await page.evaluate(() => {
+    const real = window.createImageBitmap.bind(window);
+    window.t = { started: 0, made: [], finish: null };
+    window.createImageBitmap = async (blob) => {
+      window.t.started += 1;
+      const how = await new Promise((resolve) => { window.t.finish = resolve; });
+      window.t.finish = null;
+      if (how === 'fail') throw new Error('展開の失敗');
+      const bitmap = how === 'huge' ? { width: 9000, height: 9000, closed: false, close() { this.closed = true; } } : await real(blob);
+      window.t.made.push(bitmap);
+      return bitmap;
+    };
+  });
+  const finish = async (how) => { await page.waitForFunction(() => window.t.finish); await page.evaluate((h) => window.t.finish(h), how); };
+  const started = () => page.evaluate(() => window.t.started);
+  const closed = () => page.evaluate(() => window.t.made.map((b) => b.closed ?? b.width === 0));
+  const choose = async (n) => { await upload(page, `${n}枚目.png`, await make(page, { w: 100 + n, h: 50 })); await expect(page.locator('#status')).toContainText(`${n}枚目.png を読み込んで`); await page.waitForTimeout(100); };
+
+  for (const n of [1, 2, 3]) await choose(n);
+  expect(await started()).toBe(1); // 1枚目の展開が終わるまで、次を始めない
+  await finish('ok');
+  await page.waitForFunction(() => window.t.started === 2 && window.t.finish);
+  expect(await closed()).toEqual([true]); // 古い画像は、次を展開する前に解放する
+  await finish('ok');
+  await opened(page, '3枚目.png（103×50画素）');
+  expect([await started(), await closed()]).toEqual([2, [true, false]]); // 2枚目は展開しない
+
+  // 展開中の画像が失敗しても、次の画像は開ける
+  await choose(4);
+  await choose(5);
+  await finish('fail');
+  await finish('ok');
+  await opened(page, '5枚目.png');
+  await expect(page.locator('#error')).toBeEmpty();
+
+  // 申告された大きさと違い、展開した結果が上限を超えたら、解放して止める
+  await choose(6);
+  await finish('huge');
+  await expect(page.locator('#error')).toContainText('大きすぎます（9,000×9,000画素）');
+  await expect(page.locator('#actual')).toBeDisabled();
+  expect((await closed()).at(-1)).toBe(true);
+});
+
 test('キーボードだけで2色を入れて読める。誤った入力では比を出さない', async ({ app: page }) => {
   await field(page, 'A', '色（HEX）').fill('777777');
   await expect(page.locator('#ratio')).toHaveText('コントラスト比 4.47 : 1');
@@ -170,7 +215,11 @@ test('キーボードだけで2色を入れて読める。誤った入力では�
   await field(page, 'A', '色（HEX）').fill('#77');
   await expect(page.locator('#ratio')).not.toContainText('1');
   await expect(page.locator('#levels')).not.toContainText('目安以上');
+  await expect(page.locator('#pairs, #preview').filter({ visible: true })).toHaveCount(0); // 前の色の見本を残さない
   await field(page, 'A', '色（HEX）').fill('#767676');
+  await expect(page.locator('#pairs li')).toHaveCount(5);
+  await expect(page.locator('#pairs i').first()).toBeVisible();
+  await expect(page.locator('#pairs i').first()).toHaveCSS('background-color', 'rgb(118, 118, 118)');
   await expect(page.locator('#levels tbody tr').first()).toContainText('目安以上');
   // 画像の位置も数値で指定できる。表示位置は矢印キーと＋・−で変わる
   await field(page, 'B', '横の位置').fill('99999');

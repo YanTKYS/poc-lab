@@ -230,6 +230,6 @@ await cp(path.join(sa, 'licenses'), path.join(saVendor, 'licenses'), { recursive
 await cp(path.join(modules, 'highs/LICENSE'), path.join(saVendor, 'licenses', 'highs-LICENSE.txt'));
 
 // color-contrast: 画面・処理・架空の見本を配置する（依存ライブラリなし）。検証用の道具と試験データは公開しない。
-for (const f of ['index.html', 'style.css', 'app', 'src', 'samples']) await cp(path.join(root, 'color-contrast', f), path.join(dist, 'color-contrast', f), { recursive: true });
+for (const f of ['index.html', 'style.css', 'app', 'src', 'samples', 'licenses']) await cp(path.join(root, 'color-contrast', f), path.join(dist, 'color-contrast', f), { recursive: true });
 
 console.log(`dist/ を出力しました (pele ${versions.pele}, mermaid ${versions.mermaid}, fflate ${versions.fflate}, pdfjs-dist ${versions.pdfjs})`);

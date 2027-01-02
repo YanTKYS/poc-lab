@@ -16,10 +16,14 @@ export async function inspect(blob) {
   if (!size) throw new ImageError(isPng(head) || isJpeg(head) || isWebp(head) ? '画像の大きさを読み取れません。ファイルが壊れている可能性があります。' : 'PNG・JPEG・WebP の画像ではありません。');
   const { width, height } = size;
   if (!width || !height) throw new ImageError('画像の大きさを読み取れません。ファイルが壊れている可能性があります。');
-  if (width * height > LIMITS.pixels || Math.max(width, height) > LIMITS.side) {
-    throw new ImageError(`画像が大きすぎます（${width.toLocaleString()}×${height.toLocaleString()}画素）。合計${LIMITS.pixels / 10000}万画素、1辺${LIMITS.side.toLocaleString()}画素までです。縮小するか、必要な部分を切り出してください。`);
-  }
+  checkSize(width, height);
   return size;
+}
+
+/** 画素数の上限を超えていれば止める。ファイルの申告と食い違う場合に備え、展開した後の画像にも使う */
+export function checkSize(width, height) {
+  if (width * height <= LIMITS.pixels && Math.max(width, height) <= LIMITS.side) return;
+  throw new ImageError(`画像が大きすぎます（${width.toLocaleString()}×${height.toLocaleString()}画素）。合計${LIMITS.pixels / 10000}万画素、1辺${LIMITS.side.toLocaleString()}画素までです。縮小するか、必要な部分を切り出してください。`);
 }
 
 const isPng = (b) => b[0] === 0x89 && ascii(b, 1, 7) === 'PNG\r\n\x1a\n';
