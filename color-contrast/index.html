@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>画像の色の見え方とコントラスト確認 PoC</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b57d0'/%3E%3Cpath fill='%23fff' d='M10 4h12v4h-2v6l7 11q1 3-2 3H7q-3 0-2-3l7-11V8h-2z'/%3E%3Cpath fill='%237fb0ff' d='M11.3 20h9.4l3.8 6h-17z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-ready="false">
+  <main>
+    <p><a href="../">PoC Lab</a></p>
+    <h1>画像の色の見え方とコントラスト確認</h1>
+    <p class="note"><strong>検証用の試作です。</strong>画面の画像や図表に、色だけで見分けている所や、文字と背景の明るさの差が足りない所がないかを探すための道具です。見え方は計算による参考で、特定の人の見え方や、アクセシビリティへの適合を示すものではありません。画像はこの端末の中だけで処理し、送信も保存もしません。</p>
+    <noscript>JavaScript を有効にしてください。</noscript>
+
+    <section id="drop">
+      <h2>1. 画像を開く</h2>
+      <p class="bar">
+        <label>PNG・JPEG・WebP <input type="file" id="file" accept="image/png,image/jpeg,image/webp"></label>
+        <label>架空の見本 <select id="sample">
+          <option value="before.png">問題のある画面と図表</option>
+          <option value="after.png">直したあとの画面と図表</option>
+          <option value="photo.jpg">写真の上に置いた文字</option>
+          <option value="transparent.png">背景が透明な画像</option>
+        </select></label>
+        <button type="button" id="open-sample">見本を開く</button>
+        <label>透明な部分の背景 <input type="color" id="matte" value="#ffffff"></label>
+      </p>
+      <p class="hint">ここへのドラッグ＆ドロップや、画面の切り取りを Ctrl+V で貼り付けることもできます。</p>
+      <p id="status" role="status"></p>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+
+    <section>
+      <h2>2. 見え方を比べ、2色を取る</h2>
+      <p class="bar">
+        <label>表示 <select id="mode"><option value="all">5つを並べる</option></select></label>
+        <span class="bar" role="group" aria-label="拡大と縮小">
+          <button type="button" id="fit">全体</button>
+          <button type="button" id="actual">等倍</button>
+          <button type="button" id="out" aria-label="縮小">−</button>
+          <output id="zoom"></output>
+          <button type="button" id="in" aria-label="拡大">＋</button>
+        </span>
+        <span class="bar" role="group" aria-label="表示位置の移動">
+          <button type="button" data-pan="-1,0" aria-label="左へ">←</button><button type="button" data-pan="0,-1" aria-label="上へ">↑</button><button type="button" data-pan="0,1" aria-label="下へ">↓</button><button type="button" data-pan="1,0" aria-label="右へ">→</button>
+        </span>
+      </p>
+      <p class="hint">どの画面も同じ位置を示します。ドラッグで移動、Ctrl＋ホイールで拡大・縮小、クリックで色を取ります。<strong id="small">縮小して表示しています。細かい文字の読みやすさは、等倍以上で確かめてください。</strong></p>
+      <div id="panes">
+        <div id="colors">
+          <p id="ratio" role="status"></p>
+          <p class="bar" role="group" aria-label="次のクリックで取る色">次のクリックで取る色：
+            <label><input type="radio" name="next" value="a" checked> A</label>
+            <label><input type="radio" name="next" value="b"> B</label>
+          </p>
+          <fieldset data-point="a"><legend>A：文字・図形の色</legend></fieldset>
+          <fieldset data-point="b"><legend>B：背景・となりの色</legend></fieldset>
+          <p><button type="button" id="swap">AとBを入れ替える</button></p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. 2色のコントラスト比を読む</h2>
+      <p class="hint">上の「A」「B」の2色についての結果です。画像を使わず、HEXを直接入力しても確かめられます。</p>
+      <div id="contrast">
+        <div>
+          <table id="levels">
+            <caption>WCAG 2.2 レベルAAの目安との比較（この2色だけの比較で、画像全体の判定ではない）</caption>
+            <thead><tr><th scope="col">使い方</th><th scope="col">目安</th><th scope="col">この2色</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <h3>この2色の見え方（参考）</h3>
+          <ul id="pairs"></ul>
+        </div>
+        <div id="preview">
+          <p class="normal">通常の文字：申請の受付は、平日の午前9時から午後5時までです。</p>
+          <p class="large">大きな文字：受付期間のお知らせ</p>
+          <p class="shape"><span></span>図形・線</p>
+        </div>
+      </div>
+      <details>
+        <summary>色の取り方と、目安の読み方</summary>
+        <ul>
+          <li>文字の縁は、背景と混ざった中間の色になっています。拡大して、線の中ほどのいちばん濃い所を選んでください。細い文字では、元の色が画像に残っていないことがあります。作成元のデータで色が分かるときは、その値を入力するほうが確実です。</li>
+          <li>写真やグラデーションの上の文字は、場所によって比が変わります。1か所の値で全体を代表させず、差がいちばん小さそうな所を何か所か調べてください。</li>
+          <li>「大きな文字」は、欧文で18ポイント（約24px）以上か、14ポイント（約18.5px）以上の太字です。日本語の文字は、これと同じくらいに読める大きさとされ、画数が多いぶん大きめに考えます。画像の画素数からは、実際に表示される文字の大きさは分かりません。</li>
+          <li>「図形・部品」は、内容を理解するのに必要な図の部分や、ボタンの枠、選択中の印などです。となり合う色との比を見ます。</li>
+          <li>ロゴの文字、飾りの文字、使えない状態のボタンなどは、この目安の対象外です。</li>
+        </ul>
+      </details>
+    </section>
+
+    <section>
+      <h2>4. 見つかったときの直し方</h2>
+      <ul>
+        <li><strong>色でしか見分けられない：</strong>名前や値を直接書く。「済」「要対応」のような文字や、○・△・×などの記号を添える。</li>
+        <li><strong>グラフの線や面が似て見える：</strong>線を実線・破線に変える、印の形を変える、面の間に境界線を入れる。色を変えるなら、明るさにも差を付ける。</li>
+        <li><strong>文字が薄い：</strong>文字か背景のどちらかの明るさを変えて、差を広げる。太くするだけでは比は変わらない。</li>
+        <li><strong>写真の上の文字が読みにくい：</strong>文字の下に無地の帯を敷くか、写真の外へ出す。</li>
+      </ul>
+    </section>
+
+    <section>
+      <details>
+        <summary>計算の方法と、この道具では分からないこと</summary>
+        <ul>
+          <li>P型・D型は Machado ほか（2009）、T型は Brettel ほか（1997）の方法です。どれも、1種類の細胞がまったく働かない強い場合の計算です。実際の見え方は人によって違い、多くの人はこれより弱い違いです。</li>
+          <li>グレースケールは明るさだけを残した表示です。白黒の印刷やコピーの結果とは一致しません。</li>
+          <li>画面の調整、照明、印刷でも色は変わります。色の情報（カラープロファイル）が付いた画像は、ブラウザが標準の色（sRGB）へ直した値を使います。付いていない画像は sRGB とみなします。</li>
+          <li>縮小表示では、縮小したあとの色を変換しています。正確な色は、等倍以上で確かめてください。取った色は、いつも元の大きさの画像の値です。</li>
+          <li>この道具で問題が見えなくても、問題がないとは言えません。</li>
+        </ul>
+        <p>計算式・出典・検証結果は <a href="https://github.com/YanTKYS/poc-lab/blob/main/color-contrast/README.md">README（GitHub）</a> にあります。</p>
+      </details>
+    </section>
+  </main>
+  <script type="module" src="app/main.js"></script>
+</body>
+</html>
