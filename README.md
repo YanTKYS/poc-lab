@@ -10,7 +10,7 @@
 | Flovia X検索接続 | [`flovia/`](flovia/README.md) | 状態応答・契約不一致の安全停止を記録。X投稿検索は未実施 | 検証終了・X提供終了につき採用見送り |
 | BeatAPI 無料テキストモデル比較 | [`beatapi/`](beatapi/README.md) | 許可済みの無料 3 モデルを手動 Actions で 1 つずつ要約・分類評価 | 3モデル初回実測済み・DeepSeekのみ簡易判定合格 |
 | 庁内照会・回答集約 | [`inquiry-workflow/`](inquiry-workflow/README.md) | ① 架空の原票Excelで、様式を保ったまま指定セルだけへ書き戻せるかを検証（[記録](inquiry-workflow/EXCEL.md)）② 割当て→回答→差戻し→集約→確認用Excel（ドラフト）出力を操作できるWeb試作（デモ専用） | ①条件付き採用（Excel実機は未確認）／②試作・評価待ち |
-| PDFスタンプ作成（Acrobat Reader用） | [`pdf-stamp/`](pdf-stamp/README.md) | 無償版 Acrobat Reader で使う収受印（当日／日付指定）、回覧印（役職名付き／氏名欄付き）、テキスト印のスタンプPDFを、ブラウザだけで生成する | 収受印・役職名付き回覧印は利用者の実機確認で成功（benri へ移植済み）／氏名欄付き回覧印・テキスト印は Reader実機未確認 |
+| PDFスタンプ作成（Acrobat Reader用） | [`pdf-stamp/`](pdf-stamp/README.md) | 無償版 Acrobat Reader で使う収受印（当日／日付指定）、回覧印（役職名付き／氏名欄付き）、テキスト印のスタンプPDFを、ブラウザだけで生成する | 4種類とも利用者が Reader 実機で成功と報告（[#56](https://github.com/YanTKYS/poc-lab/issues/56)・[#58](https://github.com/YanTKYS/poc-lab/issues/58)。項目ごとの結果は記録なし）／収受印・役職名付き回覧印は benri へ移植済み |
 | 家族・支援関係図（ジェノグラム・エコマップ） | [`family-support-diagram/`](family-support-diagram/README.md) | 家族と支援機関の関係の入力から、ジェノグラム・エコマップを自動配置し、編集・保存・印刷・画像・PowerPoint出力までブラウザだけで行う | 条件付きで実用化可能（自動テスト合格）／PowerPoint・Windows・閉域IISの実機と現場での評価は未確認 |
 | 執務室レイアウト作成 | [`office-layout/`](office-layout/README.md) | Excelの座席表・配置図（セル・図形・混在）を部品として読み込み、動かして元のブックへ書き戻せるかを検証する | 条件付きで実用化可能（Excel実機・実際の配置図は未確認） |
 | 事故状況見取図 | [`accident-diagram/`](accident-diagram/README.md) | 公用車事故などの報告に添える見取図を、道路・車両・矢印の部品で作り、PNG・SVG・印刷用に出力する | 条件付きで実用化可能（Windows・IIS・Office実機と職員による評価は未確認） |
@@ -37,7 +37,7 @@
 ## 構成
 
 ```
-index.html              トップページ（PoC 一覧）
+index.html              トップページ（PoC の分類・検索。一覧の正本もこの中にある）
 pele/                   Pele 比較 PoC（README.md に検証結果）
 beatapi/                BeatAPI 比較 CLI（Pages 非公開、外部依存なし）
 inquiry-workflow/       庁内照会PoC（Web試作は Pages 公開、Excel入出力の検証コード・記録は非公開）
@@ -74,10 +74,25 @@ npm test
 
 ## 新しい PoC を追加する手順
 
-1. リポジトリ直下に新しいフォルダ（例: `foo/`）を作り、`index.html` を置く。参照は相対パスで書く。
-2. `scripts/build.mjs` の `POCS` にフォルダ名を追加する。npm のライブラリを使う場合は、同じスクリプトでそのフォルダの `vendor/` にコピーする処理を追加する。
-3. トップページ `index.html` の一覧にリンクを追加する。
-4. 必要に応じて `tests/` にテストを追加し、`foo/README.md` に検証内容・結果・採用判断をまとめ、この README の一覧の検証状況を更新する。
+次の1〜6を、同じPRでそろえます。
+
+1. **フォルダと入口**：リポジトリ直下に新しいフォルダ（例: `foo/`）を作り、`index.html` を置く。参照は相対パスで書き、favicon（`<link rel="icon" …>`）を設定する。
+2. **公開する範囲**：`scripts/build.mjs` に、公開するファイルだけを `dist/foo/` へコピーする処理を書く。検証用の道具・試験データ・記録は含めない。フォルダ全体を公開してよいときだけ `POCS` に加える。npm のライブラリは、同じスクリプトで `dist/foo/vendor/` に置く。
+3. **トップの一覧**：`index.html` の、合う分類の `<ul class="items">` に `<li>` を1つ足す（書き方は、ほかの項目と同じ）。合う分類がなければ `<section>` を足す。件数・分類の選択肢・検索は、ここから自動で決まる。
+
+   | 書く所 | 内容 |
+   | --- | --- |
+   | `<h3><a href="foo/">` | 名前。リンクは `フォルダ名/` |
+   | 最初の `<p>` | 何をする道具か |
+   | `.state` の `<strong>` | 検証状況（例：条件付きで採用候補、採用評価待ち、再評価候補、一部移植済み） |
+   | `.state` の続き | そのPoCだけの制約と、未確認のこと。全体に共通する注意は、ページの上にまとめてある |
+   | `data-words` | 名前と説明に出てこない、検索用の言葉 |
+
+4. **検証の記録**：`foo/README.md` に、検証内容・結果・採用判断・未確認事項をまとめる。トップの検証状況は、この記録と利用者の報告だけを根拠にする。自動テストの成功を実用化の確認とせず、移植済みをすべての機能の確認とせず、分からないことは「未確認」と書く。
+5. **この README**：上の一覧と「構成」に足す。検証状況は、トップと食い違わないようにする。
+6. **テスト**：必要に応じて `tests/` に足す。`tests/index.spec.js` は、`dist/` に置かれたフォルダとトップの一覧を照合し、載せ忘れ・重複・リンク切れ・分類のない項目を見つける（一覧をテストに書き足す必要はない）。
+
+検証状況が変わったとき（実機で確認した、移植した、見送ったなど）も、`foo/README.md`・トップ・この README をそろえて直します。
 
 ## デプロイ
 

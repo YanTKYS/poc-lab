@@ -6,148 +6,229 @@
   <title>PoC Lab</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b57d0'/%3E%3Cpath fill='%23fff' d='M10 4h12v4h-2v6l7 11q1 3-2 3H7q-3 0-2-3l7-11V8h-2z'/%3E%3Cpath fill='%237fb0ff' d='M11.3 20h9.4l3.8 6h-17z'/%3E%3C/svg%3E">
   <style>
-    :root {
-      --bg: #f6f7f9;
-      --fg: #1b1f24;
-      --muted: #5b6470;
-      --card: #ffffff;
-      --border: #d5dae1;
-      --accent: #0b57d0;
-    }
+    :root { --bg: #f6f7f9; --fg: #1b1f24; --muted: #55606c; --card: #ffffff; --border: #d5dae1; --accent: #0b57d0; }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--fg);
-      font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", sans-serif;
-      line-height: 1.7;
-    }
-    main { max-width: 860px; margin: 0 auto; padding: 32px 16px 48px; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", sans-serif; line-height: 1.65; }
+    main { max-width: 1160px; margin: 0 auto; padding: 24px 16px 48px; }
     h1 { margin: 0 0 4px; font-size: 1.6rem; }
-    .lead { margin: 0 0 24px; color: var(--muted); }
-    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-    a.poc {
-      display: block;
-      padding: 16px 20px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      color: inherit;
-      text-decoration: none;
-    }
-    a.poc:hover, a.poc:focus-visible { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px #0b57d033; }
-    .poc-title { display: block; font-weight: bold; color: var(--accent); font-size: 1.1rem; }
-    .poc-desc { display: block; color: var(--muted); font-size: 0.95rem; }
+    h2 { margin: 24px 0 8px; font-size: 1.15rem; }
+    h3 { margin: 0; font-size: 1rem; line-height: 1.45; }
+    p { margin: 4px 0; }
+    .note { margin: 10px 0; padding: 8px 14px; background: #fff8e6; border: 1px solid #ecd9a5; border-radius: 6px; font-size: 0.92rem; }
+    .note ul { margin: 4px 0 0; padding-left: 1.3em; }
+    #finder { margin: 14px 0 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+    #finder label { cursor: pointer; }
+    #q { width: min(100%, 24em); padding: 6px 10px; border: 1px solid #77818e; border-radius: 5px; font: inherit; }
+    fieldset { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; padding: 0; border: 0; }
+    legend { padding: 0; margin-bottom: 4px; }
+    fieldset label { padding: 3px 12px; border: 1px solid #77818e; border-radius: 5px; }
+    fieldset label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: bold; }
+    button { padding: 3px 12px; border: 1px solid #77818e; border-radius: 5px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+    #shown { margin-right: 12px; font-weight: bold; }
+    .count { color: var(--muted); font-size: 0.9rem; font-weight: normal; }
+    .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .items li { position: relative; padding: 12px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; }
+    .items a { color: var(--accent); }
+    .items a::after { content: ""; position: absolute; inset: 0; border-radius: 8px; } /* カードのどこを押しても開く */
+    .items li:hover { border-color: var(--accent); }
+    .items a:focus-visible { outline: none; }
+    .items a:focus-visible::after, #q:focus-visible, button:focus-visible, fieldset label:has(:focus-visible), summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+    .state { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+    .state strong { display: block; color: var(--fg); }
   </style>
 </head>
 <body>
   <main>
     <h1>PoC Lab</h1>
-    <p class="lead">技術検証（PoC）の一覧です。各PoCは独立したフォルダに配置しています。</p>
-    <ul>
-      <li>
-        <a class="poc" href="inquiry-workflow/">
-          <span class="poc-title">庁内照会・回答集約</span>
-          <span class="poc-desc">国等のExcel調査票への庁内回答を、割当て→回答→差戻し→集約→確認用Excel（ドラフト）出力まで1台の端末で試します（デモ専用・架空データのみ）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="family-support-diagram/">
-          <span class="poc-title">家族・支援関係図（ジェノグラム・エコマップ）</span>
-          <span class="poc-desc">家族構成や支援機関との関係を入力すると、ジェノグラム・エコマップを自動で配置し、印刷・画像・PowerPointに出力します（検証用・Office実機と閉域環境は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="pele/">
-          <span class="poc-title">Pele と Mermaid.js の比較</span>
-          <span class="poc-desc">同じMermaid記法を Pele と Mermaid.js で左右に描画し、見た目・描画時間・互換性を比較します。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="pdf-stamp/">
-          <span class="poc-title">PDFスタンプ作成（Acrobat Reader用）</span>
-          <span class="poc-desc">無償版 Acrobat Reader で使える、収受印（日付入り）・回覧印・テキスト印のスタンプPDFをブラウザで作ります（検証用・氏名欄付き回覧印とテキスト印は実機未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="office-layout/">
-          <span class="poc-title">執務室レイアウト作成</span>
-          <span class="poc-desc">Excelの座席表・配置図を読み込み、机や機器を動かして、元のブックに書き戻します（検証用・架空の見本付き・Excel実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="accident-diagram/">
-          <span class="poc-title">事故状況見取図</span>
-          <span class="poc-desc">公用車事故などの報告に添える見取図を、道路・車両・矢印の部品を並べて作り、PNG・SVG・印刷用に出力します（検証用・Office実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="inheritance-diagram/">
-          <span class="poc-title">相続関係説明図</span>
-          <span class="poc-desc">人物と親族関係を登録すると、関係図を自動で作ります。配置を手で直し、印刷・PDF・PNG・SVG・PowerPoint に出せます（検証用・相続人の判定はしません）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="field-photo-report/">
-          <span class="poc-title">現場見取図・写真台帳</span>
-          <span class="poc-desc">図面に撮影位置と方向を記入し、写真台帳と一緒に Word・Excel・PDF・画像へ出力します（検証用・架空の見本付き・Word／Excel実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="chronology/">
-          <span class="poc-title">クロノロジー・対応経過図</span>
-          <span class="poc-desc">Excel・CSVの災害対応記録などを取り込み、時系列一覧・対応経過図・事案別に切り替えて整理し、資料へ出力します（検証用・架空の見本付き・Office実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="qpdf-wasm/">
-          <span class="poc-title">qpdf 更新検証（コピー禁止・読み上げ許可のPDF）</span>
-          <span class="poc-desc">セキュリティ修正の入った qpdf 12.4.4 で、文字を残したままコピー禁止・読み上げ許可の設定を付け、確認してから保存します（検証用・架空のPDFのみ・Acrobat Reader実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="offline-ocr/">
-          <span class="poc-title">日本語OCR 検証（スキャンPDF・画像）</span>
-          <span class="poc-desc">スキャンしたPDFや画像の文字を、外部へ送らずにブラウザの中だけで読み取り、元の画像と見比べて直し、テキストで保存します（検証用・誤読あり・実際の文書とWindows実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="publish-check/">
-          <span class="poc-title">公開前ファイル点検</span>
-          <span class="poc-desc">Excel・Word・PowerPoint・PDF・画像に残った、見た目では分かりにくい情報（非表示のシート、変更履歴、黒塗りの下の文字、位置情報など）の候補を示します（検証用・安全の保証ではない・Office実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="pdf-mailmerge/">
-          <span class="poc-title">PDF様式への差し込み（CSVから一括作成）</span>
-          <span class="poc-desc">既存のPDF様式にCSVの各行を差し込み、まとめたPDFか1件ずつのPDFを作ります。欠字・はみ出し・行の取り違えを出力の前後に点検します（検証用・架空の見本付き・Acrobat Readerと印刷は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="duckdb-csv/">
-          <span class="poc-title">大容量CSV・Excelの突合と集計</span>
-          <span class="poc-desc">数万〜数十万行の表を、外部へ送らずにブラウザの中だけで突き合わせ・重複抽出・集計し、CSVに出します（検証用・架空の見本付き・Windows実機とExcelは未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="offline-gis/">
-          <span class="poc-title">閉域GIS 検証（地図に重ねて区域を判定）</span>
-          <span class="poc-desc">GeoJSON・Shapefileの区域と、座標入りCSVの地点を、外部通信なしで地図に重ね、どの区域に入るかを判定してCSVで保存します（検証用・背景は架空の町・Windows実機と閉域IISは未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="shift-assign/">
-          <span class="poc-title">当番・シフトの割当案</span>
-          <span class="poc-desc">職員・必要人数・入れない日などの条件から、窓口当番や日直などの割当案を、ブラウザの中だけで計算します。守れない条件があるときは、足りない所を示します（検証用・架空データのみ・Windows実機は未確認）。</span>
-        </a>
-      </li>
-      <li>
-        <a class="poc" href="color-contrast/">
-          <span class="poc-title">画像の色の見え方とコントラスト確認</span>
-          <span class="poc-desc">画面の画像や図表を、色覚の違いによる見え方（計算による参考）とグレースケールで並べ、2点の色のコントラスト比を調べます（検証用・架空の見本付き・適合の判定はしません・Windows実機は未確認）。</span>
-        </a>
-      </li>
-    </ul>
+    <p>業務に使えそうな技術を、小さな道具にして試した記録です。<span id="total"></span>何ができるかと、どこまで確かめたかを載せています。</p>
+    <div class="note">
+      <strong>どれも検証用の試作です。実際の業務で使えることや、規程・基準に合うことは保証しません。</strong>
+      <ul>
+        <li>特に書いていなければ、確かめたのは自動テストと Linux の Chromium だけです。Windows の Edge・Chrome と閉域のIISは未確認です。</li>
+        <li>「採用候補」「条件付き」は検証した側の提案で、採用が決まったという意味ではありません。条件と根拠は、<a href="https://github.com/YanTKYS/poc-lab#readme">GitHub</a> にある各PoCのREADMEに書いています。</li>
+        <li>入力やファイルを外部へ送るものはありません。試すときは、架空のデータを使ってください。</li>
+      </ul>
+    </div>
+
+    <!-- 検索と絞り込み。JavaScript が動くときだけ表示し、選択肢と件数は下の一覧から作る -->
+    <div id="finder" role="search" hidden>
+      <label for="q">名前・用途・キーワードで探す</label>
+      <p><input type="search" id="q" autocomplete="off" placeholder="例：PDF　文字認識　座席表"></p>
+      <fieldset id="groups"><legend>分類</legend></fieldset>
+      <p><span id="shown" role="status"></span><button type="button" id="reset" hidden>検索と分類を解除</button></p>
+      <p id="none" hidden>当てはまるPoCがありません。言葉を短くするか、分類を「すべて」にしてください。</p>
+    </div>
+
+    <!--
+      一覧の正本。項目を足すときは、合う分類の <ul class="items"> に <li> を1つ足す。分類を足すときは <section> を1つ足す。
+      data-words には、名前と説明にない検索用の言葉だけを、空白で区切って書く。件数・分類の選択肢・検索は、ここから自動で決まる。
+    -->
+    <section>
+      <h2>文書・PDF・画像</h2>
+      <ul class="items">
+        <li data-words="検収印 日付印 押印 ハンコ 電子印">
+          <h3><a href="pdf-stamp/">PDFスタンプ作成（Acrobat Reader用）</a></h3>
+          <p>日付入りの収受印、回覧印、テキスト印のスタンプPDFを作り、無償版 Acrobat Reader で押せるようにします。</p>
+          <p class="state"><strong>一部移植済み</strong>4種類とも利用者がReader実機で成功と報告（項目ごとの記録はなし）。移植済みは収受印と役職名付き回覧印だけ。見た目だけの印で、電子署名ではありません。</p>
+        </li>
+        <li data-words="文字認識 読み取り 文字起こし 縦書き FAX">
+          <h3><a href="offline-ocr/">日本語OCR 検証（スキャンPDF・画像）</a></h3>
+          <p>スキャンしたPDFや画像の文字を読み取り、元の画像と見比べて直し、テキストで保存します。</p>
+          <p class="state"><strong>条件付きで採用候補</strong>横書きの印刷文書を下書きにする用途に限ります。誤読があり、人の確認が前提です。実際のスキャン文書と手書きは未確認。</p>
+        </li>
+        <li data-words="差込印刷 通知書 一括 TSV pdfme">
+          <h3><a href="pdf-mailmerge/">PDF様式への差し込み（CSVから一括作成）</a></h3>
+          <p>既存のPDF様式にCSVの各行を差し込み、まとめたPDFか1件ずつのPDFを作ります。欠字・はみ出し・行の取り違えも点検します。</p>
+          <p class="state"><strong>条件付きで採用候補</strong>架空の500件で確認。発送や交付の前に、人の確認が必要です。Acrobat Reader・印刷・実際の様式は未確認。</p>
+        </li>
+        <li data-words="残存情報 個人情報 墨消し プロパティ Exif 情報公開 ホームページ Office">
+          <h3><a href="publish-check/">公開前ファイル点検</a></h3>
+          <p>Excel・Word・PowerPoint・PDF・画像に残った、非表示のシート、変更履歴、黒塗りの下の文字、位置情報などの候補を示します。</p>
+          <p class="state"><strong>条件付きで採用候補</strong>「該当なし」は安全の保証ではありません。PDFの黒塗りは補助としてだけ使えます。Office実機と現場での評価は未確認。</p>
+        </li>
+        <li data-words="色覚 色弱 色覚シミュレーション アクセシビリティ WCAG 配色 白黒">
+          <h3><a href="color-contrast/">画像の色の見え方とコントラスト確認</a></h3>
+          <p>画面の画像や図表を、色覚の違いによる見え方（計算による参考）とグレースケールで並べ、2点の色のコントラスト比を調べます。</p>
+          <p class="state"><strong>採用評価待ち</strong>計算は別の実装の値と照合済み。特定の人の見え方や、アクセシビリティへの適合は判定しません。実際の資料での効果は未確認。</p>
+        </li>
+      </ul>
+    </section>
+    <section>
+      <h2>図表・作図</h2>
+      <ul class="items">
+        <li data-words="福祉 相談 ケース記録 家系図 PPTX">
+          <h3><a href="family-support-diagram/">家族・支援関係図（ジェノグラム・エコマップ）</a></h3>
+          <p>家族構成や支援機関との関係を入力すると、図を自動で配置し、印刷・画像・PowerPointに出力します。</p>
+          <p class="state"><strong>条件付きで実用化可能</strong>記号に全国共通の標準はなく、描き方を選ぶ形です。PowerPoint実機、自団体の様式、職員の評価は未確認。</p>
+        </li>
+        <li data-words="座席表 配置図 レイアウト 席替え">
+          <h3><a href="office-layout/">執務室レイアウト作成</a></h3>
+          <p>Excelの座席表・配置図を読み込み、机や機器を動かして、元のブックに書き戻します。</p>
+          <p class="state"><strong>条件付きで実用化可能</strong>Excel実機と実際の配置図は未確認。元のExcelファイルは必ず残してください。</p>
+        </li>
+        <li data-words="交通事故 公用車 報告書 道路">
+          <h3><a href="accident-diagram/">事故状況見取図</a></h3>
+          <p>公用車事故などの報告に添える見取図を、道路・車両・矢印の部品で作り、PNG・SVG・印刷用に出力します。</p>
+          <p class="state"><strong>条件付きで実用化可能</strong>速度や過失割合などの推定・判定はしません。Office実機、実際の報告様式、職員の評価は未確認。</p>
+        </li>
+        <li data-words="戸籍 相続人 親族 家系図 PPTX">
+          <h3><a href="inheritance-diagram/">相続関係説明図</a></h3>
+          <p>人物と親族関係を登録すると、関係図を自動で作ります。手で直し、印刷・PDF・PNG・SVG・PowerPointに出せます。</p>
+          <p class="state"><strong>条件付き</strong>相続人や相続分の判定はしません。法務局の様式の原本とは未照合。PowerPoint実機と印刷も未確認。</p>
+        </li>
+        <li data-words="工事写真 撮影位置 現場写真 図面 道路">
+          <h3><a href="field-photo-report/">現場見取図・写真台帳</a></h3>
+          <p>図面に撮影位置と方向を記入し、写真台帳と一緒に Word・Excel・PDF・画像へ出力します。</p>
+          <p class="state"><strong>条件付きで実用化可能</strong>Word・Excel実機、自団体の様式との適合、職員の評価は未確認。</p>
+        </li>
+        <li data-words="災害 防災 時系列 年表 引継ぎ Word PowerPoint">
+          <h3><a href="chronology/">クロノロジー・対応経過図</a></h3>
+          <p>Excel・CSVの災害対応記録などを取り込み、時系列一覧・対応経過図・事案別に切り替えて整理し、資料へ出力します。</p>
+          <p class="state"><strong>条件付きで実用化可能</strong>災害対策本部の正式な記録システムではなく、1台の端末用です。Office実機と実際の様式は未確認。</p>
+        </li>
+      </ul>
+    </section>
+    <section>
+      <h2>データ処理・GIS</h2>
+      <ul class="items">
+        <li data-words="照合 名寄せ マッチング DuckDB ビッグデータ TSV">
+          <h3><a href="duckdb-csv/">大容量CSV・Excelの突合と集計</a></h3>
+          <p>数万〜数十万行の表を、ブラウザの中だけで突き合わせ・重複抽出・集計し、CSVに出します。</p>
+          <p class="state"><strong>JavaScript方式は採用候補</strong>30万行までは、DuckDB-Wasm の採用を見送りました（公開版には入れていません）。Excel実機は未確認。</p>
+        </li>
+        <li data-words="地図 学区 位置情報 座標 MapLibre QGIS">
+          <h3><a href="offline-gis/">閉域GIS 検証（地図に重ねて区域を判定）</a></h3>
+          <p>GeoJSON・Shapefileの区域と、座標入りCSVの地点を地図に重ね、どの区域に入るかを判定してCSVで保存します。</p>
+          <p class="state"><strong>条件付きで採用候補</strong>背景地図と見本は架空の町です。結果は下書きで、法的な区域の判断には使えません。実際の地図と区域データは未確認。</p>
+        </li>
+      </ul>
+    </section>
+    <section>
+      <h2>業務プロセス</h2>
+      <ul class="items">
+        <li data-words="調査 照会 とりまとめ 回答 締切 催促">
+          <h3><a href="inquiry-workflow/">庁内照会・回答集約</a></h3>
+          <p>国等のExcel調査票への庁内回答を、割当て・回答・差戻し・集約・確認用Excel（ドラフト）の出力まで、1台の端末で試します。</p>
+          <p class="state"><strong>デモ専用・採用評価待ち</strong>架空のデータだけを使ってください。出力は正式提出に使えません。Excel実機と職員による評価は未実施。</p>
+        </li>
+        <li data-words="日直 宿直 勤務表 選挙事務 最適化 HiGHS">
+          <h3><a href="shift-assign/">当番・シフトの割当案</a></h3>
+          <p>職員・必要人数・入れない日などの条件から、窓口当番や日直などの割当案を作ります。守れない条件があれば、足りない所を示します。</p>
+          <p class="state"><strong>条件付きで採用候補</strong>間隔や経験者の条件が重なり、人数に余裕の少ない当番に限ります。架空のデータだけを使ってください。職員の入力時間は未確認。</p>
+        </li>
+      </ul>
+    </section>
+    <section>
+      <h2>基盤技術の検証</h2>
+      <ul class="items">
+        <li data-words="作図 フローチャート シーケンス図 図形描画 ライブラリ">
+          <h3><a href="pele/">Pele と Mermaid.js の比較</a></h3>
+          <p>同じMermaid記法を Pele と Mermaid.js で左右に描画し、見た目・描画時間・互換性を比較します。</p>
+          <p class="state"><strong>再評価候補</strong>Pele 1.13.0 で再検証済み。実際の業務やほかの道具への採用は決まっていません。</p>
+        </li>
+        <li data-words="公示送達 暗号化 権限 保護 WASM">
+          <h3><a href="qpdf-wasm/">qpdf 更新検証（コピー禁止・読み上げ許可のPDF）</a></h3>
+          <p>セキュリティ修正の入った qpdf 12.4.4 で、文字を残したままコピー禁止・読み上げ許可の設定を付けます。</p>
+          <p class="state"><strong>条件付きで採用可</strong>架空のPDFだけを使ってください。個人情報を消したり隠したりする機能ではありません。Acrobat Readerの実機と読み上げは未確認。</p>
+        </li>
+      </ul>
+    </section>
   </main>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      // 大文字と小文字、全角と半角の違いをそろえる
+      const fold = (text) => text.normalize('NFKC').toLowerCase();
+      const groups = [...document.querySelectorAll('main > section')].map((section) => {
+        const heading = section.querySelector('h2');
+        const name = heading.textContent;
+        const count = document.createElement('span');
+        count.className = 'count';
+        heading.append(' ', count);
+        const items = [...section.querySelectorAll('.items > li')].map((li) => ({
+          li,
+          text: fold([li.querySelector('h3').textContent, li.querySelector('p').textContent, li.dataset.words ?? ''].join(' ')),
+        }));
+        return { name, section, count, items };
+      });
+      const total = groups.reduce((n, g) => n + g.items.length, 0);
+      $('total').textContent = `${total}件を公開しています。`;
+
+      const choices = [{ name: 'すべて' }, ...groups].map((group, i) => {
+        const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'group', value: String(i), checked: i === 0, autocomplete: 'off' });
+        const count = Object.assign(document.createElement('span'), { className: 'count' });
+        const label = document.createElement('label');
+        label.append(input, ` ${group.name} `, count);
+        $('groups').append(label);
+        return { input, count, group };
+      });
+
+      function apply() {
+        const words = fold($('q').value).split(/\s+/).filter(Boolean);
+        const chosen = choices.find((c) => c.input.checked).group;
+        let shown = 0, found = 0;
+        for (const g of groups) {
+          // 空白で区切った言葉を、すべて含むものだけを残す
+          const hits = g.items.filter((item) => { const hit = words.every((w) => item.text.includes(w)); item.li.hidden = !hit; return hit; }).length;
+          const open = !chosen.section || chosen === g;
+          g.section.hidden = !open || hits === 0;
+          g.count.textContent = `${hits}件`;
+          choices.find((c) => c.group === g).count.textContent = hits;
+          found += hits;
+          if (open) shown += hits;
+        }
+        choices[0].count.textContent = found;
+        $('shown').textContent = shown === total ? `全${total}件を表示` : `${total}件中 ${shown}件を表示`;
+        $('reset').hidden = !words.length && !chosen.section;
+        $('none').hidden = shown > 0;
+      }
+      $('q').addEventListener('input', apply);
+      $('groups').addEventListener('change', apply);
+      $('reset').addEventListener('click', () => { $('q').value = ''; choices[0].input.checked = true; apply(); $('q').focus(); });
+      $('finder').hidden = false;
+      apply();
+    })();
+  </script>
 </body>
 </html>
