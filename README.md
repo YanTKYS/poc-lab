@@ -24,6 +24,7 @@
 | 大容量CSV・Excelの突合と集計（DuckDB-Wasm） | [`duckdb-csv/`](duckdb-csv/README.md) | 数万〜数十万行のCSV・Excelを、閉域のブラウザだけで突合・重複抽出・集計できるかを、DuckDB-Wasm と JavaScriptだけの方式で比べる | 両方式とも190万行まで正解と一致。30万行まではJavaScript方式が速く軽いため、DuckDB-Wasm は見送り、公開版はJavaScript方式だけ（100万行前後は条件付きで再検討）／Windows・Excel・閉域IISの実機は未確認 |
 | 閉域GIS 検証（地図表示・区域の判定） | [`offline-gis/`](offline-gis/README.md) | MapLibre GL JS と PMTiles で、地図サーバーもQGISもなしに地図を表示し、手元の区域（GeoJSON・Shapefile）と地点（CSV）を重ねて、どの区域に入るかを判定できるかを検証する | 条件付きで採用候補（架空データの正解と一致・自動テスト合格）／Windows・閉域IISの実機、実際の背景地図と区域データは未確認 |
 | 当番・シフトの割当案 | [`shift-assign/`](shift-assign/README.md) | 職員・必要人数・対応不可などの条件から、窓口当番や日直の割当案を HiGHS（WASM）でブラウザだけで計算し、手直し後も条件を検査する | 技術は成立（自動テスト合格）。間隔や経験者の条件が重なり余裕の少ない当番に限り、条件付きで採用候補／Windows・閉域IISの実機と職員の入力時間は未確認 |
+| 画像の色の見え方とコントラスト確認 | [`color-contrast/`](color-contrast/README.md) | 画像を、色覚の違いによる見え方（計算による参考）とグレースケールで並べ、2点の色のコントラスト比を調べる。適合の判定はしない | 技術は成立（別の実装の値と一致・自動テスト合格）。採否は利用者が試してから判断／Windows・閉域IISの実機、実際の行政資料、色覚の異なる利用者本人による確認は未実施 |
 
 ## 方針
 
@@ -54,6 +55,7 @@ pdf-mailmerge/          PDF様式への差し込みPoC（pdfme をビルド時�
 duckdb-csv/             大容量CSV・Excelの突合PoC（公開版はJavaScript方式だけ。DuckDB-Wasm は DUCKDB=1 のビルドで比較用に同梱）
 offline-gis/            閉域GIS検証PoC（架空の背景地図を同梱。検証用の道具・正解データは非公開）
 shift-assign/           当番・シフトの割当案PoC（検証用の道具は非公開）
+color-contrast/         画像の色の見え方とコントラスト確認PoC（依存ライブラリなし。検証用の道具・照合用の値は非公開）
 scripts/build.mjs       dist/ へ静的ファイルを出力（ライブラリを vendor/ にコピー）
 scripts/serve.mjs       dist/ を /poc-lab/ のサブパスで配信するローカル確認用サーバー
 tests/                  Playwright による自動テスト
