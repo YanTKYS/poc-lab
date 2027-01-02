@@ -70,12 +70,12 @@
         <li data-words="検収印 日付印 押印 ハンコ 電子印">
           <h3><a href="pdf-stamp/">PDFスタンプ作成（Acrobat Reader用）</a></h3>
           <p>日付入りの収受印、回覧印、テキスト印のスタンプPDFを作り、無償版 Acrobat Reader で押せるようにします。</p>
-          <p class="state"><strong>一部移植済み</strong>4種類とも利用者がReader実機で成功と報告（項目ごとの記録はなし）。移植済みは収受印と役職名付き回覧印だけ。見た目だけの印で、電子署名ではありません。</p>
+          <p class="state"><strong>4種類とも benri へ移植済み</strong>このPoCの版は、利用者がReader実機で成功と報告しています（透過や保存後の再表示など、項目ごとの記録はなし）。移植した版の実機確認は、ここには記録していません。見た目だけの印で、電子署名ではありません。</p>
         </li>
         <li data-words="文字認識 読み取り 文字起こし 縦書き FAX">
           <h3><a href="offline-ocr/">日本語OCR 検証（スキャンPDF・画像）</a></h3>
           <p>スキャンしたPDFや画像の文字を読み取り、元の画像と見比べて直し、テキストで保存します。</p>
-          <p class="state"><strong>条件付きで採用候補</strong>横書きの印刷文書を下書きにする用途に限ります。誤読があり、人の確認が前提です。実際のスキャン文書と手書きは未確認。</p>
+          <p class="state"><strong>条件付きで採用候補</strong>印刷文書の下書き用です。横書きは PP-OCRv6、縦書きは Tesseract が候補で、Tesseract を業務に組み込むには、脆弱性の修正版が必要です。誤読があり、人の確認が前提です。実際のスキャン文書と手書きは未確認。</p>
         </li>
         <li data-words="差込印刷 通知書 一括 TSV pdfme">
           <h3><a href="pdf-mailmerge/">PDF様式への差し込み（CSVから一括作成）</a></h3>
